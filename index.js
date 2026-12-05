@@ -46,6 +46,7 @@
             fontSize: 17,
             lineHeight: 1.9,
             paraGap: 0.95,
+            statusScale: 0.8,
             leftSpace: 24,
             rightSpace: 24,
             topSpace: 10,
@@ -95,6 +96,8 @@
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
+        if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.8;
+        settings.statusScale = Math.min(1, Math.max(0.45, Number(settings.statusScale)));
 
         let enabled = false;
         let active = null;
@@ -386,6 +389,10 @@
                     <div class="sf-slider-item">
                         <div class="sf-slider-head"><span>段落间距</span><output data-out="paraGap"></output></div>
                         <input type="range" name="paraGap" min="0" max="2" step="0.05">
+                    </div>
+                    <div class="sf-slider-item">
+                        <div class="sf-slider-head"><span>状态栏大小</span><output data-out="statusScale"></output></div>
+                        <input type="range" name="statusScale" min="0.45" max="1" step="0.05">
                     </div>
                 </div>
                 <div>
@@ -1421,11 +1428,26 @@
             if (wrappedSigCache.get(mes) === sig) return;
             wrappedSigCache.set(mes, sig);
 
-            // 识别复杂状态栏型 <details>（含图片/表格/iframe/样式/定位等），与纯文字小剧场区分开
+            // 1. 识别复杂状态栏型 <details>（含图片/表格/iframe/样式/定位/多层结构），与纯文字小剧场区分开
             const richSelector = 'iframe, table, svg, canvas, style, img, input, button, [style*="position"], [style*="flex"], [style*="grid"], [style*="background"]';
             for (const det of text.querySelectorAll('details')) {
                 const isRich = !!det.querySelector(richSelector) || det.querySelectorAll('div').length >= 3;
                 det.classList.toggle('sf-rich-details', isRich);
+            }
+            // 2. 识别非 <details> 的独立状态栏卡片（如 checkbox 折叠状态栏、带图/表格/卡片样式的状态栏 div，排除大段纯正文容器）
+            for (const child of text.children) {
+                if (!child || child.tagName === 'P' || child.tagName === 'DETAILS' || child.tagName === 'STYLE' || child.tagName === 'SCRIPT' || child.tagName === 'HR' || child.tagName === 'BR') continue;
+                if (child.tagName === 'IFRAME') continue;
+                const pCount = child.querySelectorAll('p').length;
+                const hasLongProse = pCount >= 3 && (child.textContent || '').replace(/\s+/g, '').length > 260;
+                if (hasLongProse) {
+                    child.classList.remove('sf-status-card');
+                    continue;
+                }
+                const hasToggle = !!child.querySelector('input[type="checkbox"], input[type="radio"], button, [onclick]');
+                const hasCardVisual = !!child.querySelector('table, img, svg, canvas, iframe') || /(background|border|grid|flex|box-shadow)/i.test(child.getAttribute('style') || '') || child.querySelectorAll('div').length >= 4;
+                const isStatusCard = hasToggle || (hasCardVisual && pCount <= 2);
+                child.classList.toggle('sf-status-card', isStatusCard);
             }
 
             // 先批量读取再批量写入：仅对纯正文包裹容器加 .sf-flow-break，绝不破坏状态栏/美化卡片的 flex/grid/定位布局
@@ -1488,6 +1510,7 @@
             resetChatTransform();
             chat.querySelectorAll('.sf-flow-break').forEach(el => el.classList.remove('sf-flow-break'));
             chat.querySelectorAll('.sf-rich-details').forEach(el => el.classList.remove('sf-rich-details'));
+            chat.querySelectorAll('.sf-status-card').forEach(el => el.classList.remove('sf-status-card'));
             chat.querySelectorAll('.mes').forEach(el => {
                 el.classList.remove('sf-active', 'sf-preload');
                 const v = getViewport(el);
@@ -1877,6 +1900,7 @@
             s.setProperty('--sf-font-size', settings.fontSize + 'px');
             s.setProperty('--sf-line-height', String(settings.lineHeight));
             s.setProperty('--sf-para-gap', settings.paraGap + 'em');
+            s.setProperty('--sf-status-scale', String(settings.statusScale));
             s.setProperty('--sf-left-space', settings.leftSpace + 'px');
             s.setProperty('--sf-right-space', settings.rightSpace + 'px');
             s.setProperty('--sf-top-space', settings.topSpace + 'px');
@@ -1915,8 +1939,9 @@
             setDlg.querySelector('[data-out="topSpace"]').textContent = settings.topSpace + 'px';
             setDlg.querySelector('[data-out="bottomSpace"]').textContent = settings.bottomSpace + 'px';
             setDlg.querySelector('[data-out="paraGap"]').textContent = settings.paraGap.toFixed(2) + 'em';
+            setDlg.querySelector('[data-out="statusScale"]').textContent = Math.round(settings.statusScale * 100) + '%';
 
-            ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
+            ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale'].forEach(k => {
                 setDlg.querySelector(`[name="${k}"]`).value = String(settings[k]);
             });
             setDlg.querySelectorAll('[data-theme]').forEach(btn => {
@@ -2038,7 +2063,7 @@
             }
             else if (act === 'open-dir') { setDlg.close(); openDirectory(); }
             else if (act === 'reset-typo') {
-                ['fontSize', 'lineHeight', 'paraGap', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
+                ['fontSize', 'lineHeight', 'paraGap', 'statusScale', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
                 saveSettings(); applyAppearance(); showToast('已恢复默认排版');
             }
         });
@@ -2048,7 +2073,7 @@
                 settings[k] = e.target.value; saveSettings(); applyAppearance();
             });
         });
-        ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
+        ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale'].forEach(k => {
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
                 settings[k] = Number(e.target.value); saveSettings(); applyAppearance();
             });
@@ -2296,7 +2321,7 @@
             let el = target instanceof Element ? target : null;
             while (el && el !== chat) {
                 if (el.classList.contains('mes_block')) break;
-                if (el.matches('details.sf-rich-details[open]') || (el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(window.getComputedStyle(el).overflowY))) {
+                if (el.matches('details.sf-rich-details[open], .sf-status-card') || (el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(window.getComputedStyle(el).overflowY))) {
                     return true;
                 }
                 el = el.parentElement;
@@ -2341,11 +2366,14 @@
         chat.addEventListener('change', e => {
             if (!enabled || !active?.contains(e.target)) return;
             if (e.target.matches('input[type="checkbox"], input[type="radio"]')) {
+                const hostCard = e.target.closest('.sf-status-card, details') || e.target;
                 setTimeout(() => {
                     if (!enabled || !active) return;
+                    invalidateTemplate();
                     wrappedSigCache.delete(active);
                     wrapMessage(active);
                     layout();
+                    focusElementPage(hostCard);
                 }, 60);
             }
         }, true);
