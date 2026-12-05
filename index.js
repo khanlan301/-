@@ -1401,12 +1401,23 @@
             if (wrappedSigCache.get(mes) === sig) return;
             wrappedSigCache.set(mes, sig);
 
-            // 先批量读取高度再批量写入 class，彻底消除布局抖动（Layout Thrashing）
+            // 识别复杂状态栏型 <details>（含图片/表格/iframe/样式/定位等），与纯文字小剧场区分开
+            const richSelector = 'iframe, table, svg, canvas, style, img, input, button, [style*="position"], [style*="flex"], [style*="grid"], [style*="background"]';
+            for (const det of text.querySelectorAll('details')) {
+                const isRich = !!det.querySelector(richSelector) || det.querySelectorAll('div').length >= 3;
+                det.classList.toggle('sf-rich-details', isRich);
+            }
+
+            // 先批量读取再批量写入：仅对纯正文包裹容器加 .sf-flow-break，绝不破坏状态栏/美化卡片的 flex/grid/定位布局
             const candidates = [...text.querySelectorAll('div, section, article, blockquote, pre')];
             const toMark = [];
             for (const el of candidates) {
                 if (el.classList.contains('sf-flow-break')) continue;
-                if (el.offsetHeight > 140 || el.querySelector('p')) toMark.push(el);
+                if (el.closest('details')) continue;
+                if (el.querySelector('iframe, table, svg, canvas, style, input, button, details')) continue;
+                const cs = window.getComputedStyle(el);
+                if (cs.position !== 'static' || cs.display === 'flex' || cs.display === 'inline-flex' || cs.display === 'grid' || cs.display === 'inline-grid') continue;
+                if (el.querySelector('p') && el.offsetHeight > 140) toMark.push(el);
             }
             for (const el of toMark) el.classList.add('sf-flow-break');
         }
@@ -1414,6 +1425,7 @@
         function unwrapAll() {
             chat.querySelectorAll('.sf-active').forEach(el => el.classList.remove('sf-active'));
             chat.querySelectorAll('.sf-flow-break').forEach(el => el.classList.remove('sf-flow-break'));
+            chat.querySelectorAll('.sf-rich-details').forEach(el => el.classList.remove('sf-rich-details'));
             chat.querySelectorAll('.sf-viewport').forEach(vp => vp.replaceWith(...vp.childNodes));
         }
 
@@ -1426,6 +1438,10 @@
             if (v && text && colW > 0) {
                 if (v.style.getPropertyValue('--sf-vp-w') !== `${colW}px`) {
                     v.style.setProperty('--sf-vp-w', `${colW}px`);
+                }
+                const vpH = Math.floor(v.clientHeight || 0);
+                if (vpH > 120 && v.style.getPropertyValue('--sf-vp-h') !== `${vpH}px`) {
+                    v.style.setProperty('--sf-vp-h', `${vpH}px`);
                 }
                 if (settings.flipMode === 'scroll') {
                     v.scrollLeft = 0;
@@ -2243,10 +2259,67 @@
 
         chat.addEventListener('touchstart', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
         chat.addEventListener('touchend', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
+        function isInsideScrollableCard(target) {
+            let el = target instanceof Element ? target : null;
+            while (el && el !== chat) {
+                if (el.classList.contains('sf-viewport')) break;
+                if (el.matches('details.sf-rich-details[open]') || (el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(window.getComputedStyle(el).overflowY))) {
+                    return true;
+                }
+                el = el.parentElement;
+            }
+            return false;
+        }
+
+        function focusElementPage(el) {
+            if (!enabled || settings.flipMode === 'scroll' || !el || !active?.contains(el)) return;
+            const v = getViewport();
+            const colW = getExactColWidth();
+            if (!v || !colW) return;
+            const vr = v.getBoundingClientRect();
+            const er = el.getBoundingClientRect();
+            if (!er.width && !er.height) return;
+            const absLeft = (er.left - vr.left) + v.scrollLeft;
+            const targetPage = Math.max(0, Math.floor((absLeft + 8) / (colW + 40)));
+            const tp = totalPagesOf();
+            const clamped = Math.max(0, Math.min(targetPage, tp - 1));
+            if (clamped !== page) {
+                page = clamped;
+                layout();
+            }
+        }
+
+        // 监听状态栏 <details> 展开/收起及 checkbox 切换：重新排版并自动跟进到展开后所在页，避免停留在原空白页
+        chat.addEventListener('toggle', e => {
+            if (!enabled || !(e.target instanceof HTMLDetailsElement) || !active?.contains(e.target)) return;
+            wrappedSigCache.delete(active);
+            wrapMessage(active);
+            layout();
+            if (e.target.open) {
+                requestAnimationFrame(() => {
+                    if (!enabled || !e.target.open) return;
+                    layout();
+                    focusElementPage(e.target);
+                });
+            }
+        }, true);
+
+        chat.addEventListener('change', e => {
+            if (!enabled || !active?.contains(e.target)) return;
+            if (e.target.matches('input[type="checkbox"], input[type="radio"]')) {
+                setTimeout(() => {
+                    if (!enabled || !active) return;
+                    wrappedSigCache.delete(active);
+                    wrapMessage(active);
+                    layout();
+                }, 60);
+            }
+        }, true);
+
         chat.addEventListener('touchmove', e => {
             if (!enabled) return;
             e.stopPropagation();
-            if (settings.flipMode === 'scroll') return;
+            if (settings.flipMode === 'scroll' || isInsideScrollableCard(e.target)) return;
             if (drag?.dir && e.cancelable) e.preventDefault();
         }, { passive: false });
 
@@ -2254,6 +2327,7 @@
             if (!enabled || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
             if (settings.flipMode === 'scroll') return;
             if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 420) return;
+            if (isInsideScrollableCard(e.target)) return;
             if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-header') || e.target.closest('#sf-footer')) return;
             const rect = chat.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
