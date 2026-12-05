@@ -251,41 +251,12 @@ body.sf-reading .sf-viewport .mes_text pre {
     overflow-wrap: anywhere !important;
 }
 body.sf-reading .sf-viewport .mes_text .sf-flow-break {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
     max-height: none !important;
     overflow: visible !important;
     break-inside: auto !important;
-    -webkit-column-break-inside: auto !important;
-}
-/* ---- 状态栏 / 前端 iframe / 复杂折叠卡片分栏兼容保护（修复 TT/WebView 打开变空白页） ---- */
-body.sf-reading:not(.sf-scroll-mode) .sf-viewport .mes_text iframe {
-    display: block !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    max-height: calc(var(--sf-vp-h, 72dvh) - 12px) !important;
-    break-inside: avoid !important;
-    -webkit-column-break-inside: avoid !important;
-    box-sizing: border-box !important;
-}
-body.sf-reading:not(.sf-scroll-mode) .sf-viewport .mes_text details.sf-rich-details {
-    break-inside: avoid !important;
-    -webkit-column-break-inside: avoid !important;
-    box-sizing: border-box !important;
-}
-body.sf-reading:not(.sf-scroll-mode) .sf-viewport .mes_text details.sf-rich-details[open] {
-    display: block !important;
-    max-height: calc(var(--sf-vp-h, 72dvh) - 8px) !important;
-    overflow-y: auto !important;
-    overflow-x: hidden !important;
-    -webkit-overflow-scrolling: touch !important;
-    overscroll-behavior-y: contain !important;
-    touch-action: pan-y !important;
-    scrollbar-width: none !important;
-    -ms-overflow-style: none !important;
-}
-body.sf-reading:not(.sf-scroll-mode) .sf-viewport .mes_text details.sf-rich-details[open]::-webkit-scrollbar {
-    display: none !important;
-    width: 0 !important;
-    height: 0 !important;
 }
 
 /* ---- 整页快照翻页动画层 ---- */
