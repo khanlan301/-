@@ -1,0 +1,2157 @@
+(() => {
+    'use strict';
+
+    const boot = () => {
+        const chat = document.querySelector('#chat');
+        if (!chat || document.getElementById('sf-fab')) return;
+
+        const STORAGE_KEY = 'st_folio_reader_v1';
+        const MUSIC_KEY = 'st_folio_music_v1';
+        const DB_NAME = 'st_folio_reader_assets';
+        const DB_STORE = 'assets';
+        const MAX_BG = 6;
+
+        // 极简线条 SVG 图标集（ins 风格）
+        const ICONS = {
+            book: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+            sun: '<svg class="sf-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+            moon: '<svg class="sf-svg" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+            close: '<svg class="sf-svg" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+            play: '<svg class="sf-svg" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;margin-left:2px;"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+            pause: '<svg class="sf-svg" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+            prev: '<svg class="sf-svg" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>',
+            next: '<svg class="sf-svg" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
+            loop: '<svg class="sf-svg" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+            one: '<svg class="sf-svg" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><path d="M12 9v6"/></svg>',
+            shuffle: '<svg class="sf-svg" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',
+            vol: '<svg class="sf-svg" viewBox="0 0 24 24" style="width:14px;height:14px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>',
+            note: '<svg class="sf-svg" viewBox="0 0 24 24" style="width:20px;height:20px;"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'
+        };
+
+        // Meting 播放与歌单解析节点
+        const METING_APIS = [
+            'https://api.injahow.cn/meting/',
+            'https://api.i-meto.com/meting/api',
+            'https://api.qijieya.cn/meting/',
+            'https://meting.imlam.com/api',
+            'https://api.amarea.cn/meting/',
+            'https://api.moeyao.cn/meting/'
+        ];
+
+        const DEFAULTS = {
+            paper: '#f3efe6',
+            ink: '#322d26',
+            uiTheme: 'light',       // 'light' | 'dark'
+            fontSize: 17,
+            lineHeight: 1.9,
+            paraGap: 0.95,
+            sideSpace: 24,
+            topSpace: 16,
+            bottomSpace: 18,
+            textAlign: 'justify',   // 'left' | 'justify' | 'right'
+            flipMode: 'curl',
+            hideFloat: false,
+            backgroundId: null,
+            backgroundEnabled: false,
+            floatX: 1,
+            floatY: 0.56
+        };
+
+        const THEMES = [
+            { name: '素宣白', paper: '#f3efe6', ink: '#322d26' },
+            { name: '暖杏黄', paper: '#e7dac2', ink: '#3e3326' },
+            { name: '雾蓝纸', paper: '#d4dae0', ink: '#2d3540' },
+            { name: '竹影绿', paper: '#d6e2d3', ink: '#263529' },
+            { name: '焦糖夜', paper: '#1e1c1a', ink: '#d6cfc5' },
+            { name: '深石板', paper: '#1c2026', ink: '#c8d0da' }
+        ];
+
+        const FLIPS = [
+            ['curl', '仿真'],
+            ['cover', '覆盖'],
+            ['slide', '平移'],
+            ['vertical', '上下'],
+            ['none', '无动画']
+        ];
+
+        const ALIGNS = [
+            ['left', '左对齐'],
+            ['justify', '两端'],
+            ['right', '右对齐']
+        ];
+
+        const settings = Object.assign({}, DEFAULTS);
+        try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch {}
+        if (!['curl', 'cover', 'slide', 'vertical', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
+        if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
+        if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
+
+        let enabled = false;
+        let active = null;
+        let activeIndex = 0;
+        let page = 0;
+        let frame = 0;
+        let turning = null;
+        let wasKbOpen = false;
+        let lockedSheldH = 0;
+        let unlockTimer = null;
+        let lastBarCloseTime = 0;
+        let origThemeColor = null;
+        let vpRaf = 0;
+        let toastTimer = null;
+        let infoMessage = null;
+        let infoTimer = null;
+        let loadingEarlier = false;
+        let dirSig = '';
+        let dbPromise = null;
+        let backgrounds = [];
+        let bgBusy = false;
+
+        const saveSettings = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {} };
+        const messages = () => [...chat.querySelectorAll('.mes[mesid]')];
+
+        function showToast(msg) {
+            let el = document.getElementById('sf-toast');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'sf-toast';
+                document.body.appendChild(el);
+            }
+            el.textContent = msg;
+            el.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+        }
+
+        /* ---- 自动提取壁纸顶部 / 底部 / 主色调 ---- */
+        function extractWallpaperPalette(img) {
+            try {
+                const w = 48, h = 64;
+                const canvas = document.createElement('canvas');
+                canvas.width = w; canvas.height = h;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                if (!ctx) return null;
+                ctx.drawImage(img, 0, 0, w, h);
+
+                const sample = (y0, y1) => {
+                    const data = ctx.getImageData(0, y0, w, Math.max(1, y1 - y0)).data;
+                    let r = 0, g = 0, b = 0, count = 0;
+                    for (let i = 0; i < data.length; i += 4) {
+                        if (data[i + 3] < 20) continue;
+                        r += data[i]; g += data[i + 1]; b += data[i + 2]; count++;
+                    }
+                    if (!count) return { hex: '#e8edf2', lum: 220 };
+                    r = Math.round(r / count); g = Math.round(g / count); b = Math.round(b / count);
+                    const hex = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+                    const lum = (r * 299 + g * 587 + b * 114) / 1000;
+                    return { hex, lum };
+                };
+
+                const topS = sample(0, 8);
+                const botS = sample(h - 8, h);
+                const midS = sample(8, h - 8);
+                return {
+                    top: topS.hex,
+                    bot: botS.hex,
+                    mid: midS.hex,
+                    topInk: topS.lum < 128 ? '#e6ebf2' : '#2d3540',
+                    botInk: botS.lum < 128 ? '#e6ebf2' : '#2d3540'
+                };
+            } catch {
+                return null;
+            }
+        }
+
+        function getActivePalette() {
+            const selBg = backgrounds.find(b => b.id === settings.backgroundId);
+            if (selBg && settings.backgroundEnabled && selBg.palette) return selBg.palette;
+            return {
+                top: settings.paper, bot: settings.paper, mid: settings.paper,
+                topInk: settings.ink, botInk: settings.ink
+            };
+        }
+
+        function syncStatusBarColor(onMode) {
+            let meta = document.querySelector('meta[name="theme-color"]');
+            if (onMode) {
+                if (!meta) {
+                    meta = document.createElement('meta');
+                    meta.name = 'theme-color';
+                    document.head.appendChild(meta);
+                    origThemeColor = '';
+                } else if (origThemeColor === null) {
+                    origThemeColor = meta.getAttribute('content') || '';
+                }
+                const pal = getActivePalette();
+                meta.setAttribute('content', pal.top);
+                document.documentElement.style.setProperty('background-color', pal.top, 'important');
+                document.body.style.setProperty('background-color', pal.bot, 'important');
+            } else {
+                if (meta && origThemeColor !== null) {
+                    if (origThemeColor) meta.setAttribute('content', origThemeColor);
+                    else meta.remove();
+                    origThemeColor = null;
+                }
+                document.documentElement.style.removeProperty('background-color');
+                document.body.style.removeProperty('background-color');
+            }
+        }
+
+        /* ---- IndexedDB 存储（背景图 + 本地音频） ---- */
+        function openDB() {
+            if (dbPromise) return dbPromise;
+            dbPromise = new Promise((resolve, reject) => {
+                if (!window.indexedDB) return reject(new Error('No IDB'));
+                const req = indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    if (!req.result.objectStoreNames.contains(DB_STORE)) req.result.createObjectStore(DB_STORE);
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+            return dbPromise;
+        }
+        const dbGet = key => openDB().then(db => new Promise((res, rej) => {
+            const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(key);
+            req.onsuccess = () => res(req.result || null);
+            req.onerror = () => rej(req.error);
+        }));
+        const dbPut = (key, val) => openDB().then(db => new Promise((res, rej) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).put(val, key);
+            tx.oncomplete = () => res();
+            tx.onerror = () => rej(tx.error);
+        }));
+        const dbDel = key => openDB().then(db => new Promise(res => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).delete(key);
+            tx.oncomplete = () => res();
+            tx.onerror = () => res();
+        })).catch(() => {});
+
+        async function prepareImage(item) {
+            const url = URL.createObjectURL(item.blob);
+            const img = new Image();
+            img.src = url;
+            try { await img.decode(); }
+            catch { URL.revokeObjectURL(url); throw new Error('图片无法解析'); }
+            const palette = extractWallpaperPalette(img);
+            return { id: item.id, name: item.name, blob: item.blob, url, palette };
+        }
+
+        /* ---- 创建 UI 元素 ---- */
+        const header = document.createElement('div');
+        header.id = 'sf-header';
+        const heading = document.createElement('div');
+        heading.id = 'sf-heading';
+        const infoBtn = document.createElement('button');
+        infoBtn.id = 'sf-info-btn';
+        infoBtn.type = 'button';
+        infoBtn.setAttribute('aria-label', '消息信息与思维链');
+        infoBtn.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+        header.append(heading, infoBtn);
+
+        const footer = document.createElement('div');
+        footer.id = 'sf-footer';
+        const footLeft = document.createElement('span');
+        const footRight = document.createElement('span');
+        footer.append(footLeft, footRight);
+
+        const fab = document.createElement('button');
+        fab.id = 'sf-fab';
+        fab.type = 'button';
+        fab.title = '点按进入阅读 / 打开控制面板，可拖动';
+        fab.innerHTML = ICONS.book;
+        document.body.appendChild(fab);
+
+        /* ---- 韩系奶油 ins 风底部抽屉：阅读控制台 ---- */
+        const setDlg = document.createElement('dialog');
+        setDlg.id = 'sf-settings';
+        setDlg.className = 'sf-sheet';
+        setDlg.innerHTML = `
+            <div class="sf-handle"></div>
+            <div class="sf-sheet-head">
+                <h2>阅读设置</h2>
+                <div class="sf-head-actions">
+                    <button type="button" class="sf-circle-btn" data-act="toggle-ui-theme" title="切换日间/夜间面板">${ICONS.sun}</button>
+                    <button type="button" class="sf-mode-pill" data-act="toggle-mode">进入阅读</button>
+                    <button type="button" class="sf-circle-btn" data-act="close" aria-label="关闭">${ICONS.close}</button>
+                </div>
+            </div>
+            <div class="sf-tabs">
+                <button type="button" class="sf-tab active" data-tab="color">色彩</button>
+                <button type="button" class="sf-tab" data-tab="typo">排版</button>
+                <button type="button" class="sf-tab" data-tab="bg">背景</button>
+                <button type="button" class="sf-tab" data-tab="music">音乐</button>
+                <button type="button" class="sf-tab" data-tab="pref">偏好</button>
+            </div>
+            <div class="sf-pane active" data-pane="color">
+                <div>
+                    <div class="sf-sec-title">预设书纸</div>
+                    <div class="sf-theme-grid">
+                        ${THEMES.map((t, i) => `<button type="button" class="sf-theme-card" data-theme="${i}" style="--card-bg:${t.paper};--card-fg:${t.ink}" aria-pressed="false"><strong>Aa</strong><span>${t.name}</span></button>`).join('')}
+                    </div>
+                </div>
+                <div>
+                    <div class="sf-sec-title">自定义调色</div>
+                    <div class="sf-color-row">
+                        <label class="sf-color-chip"><span>纸张底色</span><input type="color" name="paper"></label>
+                        <label class="sf-color-chip"><span>正文墨色</span><input type="color" name="ink"></label>
+                    </div>
+                </div>
+            </div>
+            <div class="sf-pane" data-pane="typo">
+                <div class="sf-card-box">
+                    <div class="sf-ctrl-row">
+                        <span>字号</span>
+                        <div class="sf-stepper">
+                            <button type="button" data-step="fontSize" data-delta="-1">−</button>
+                            <output data-out="fontSize"></output>
+                            <button type="button" data-step="fontSize" data-delta="1">+</button>
+                        </div>
+                    </div>
+                    <div class="sf-ctrl-row">
+                        <span>行高</span>
+                        <div class="sf-stepper">
+                            <button type="button" data-step="lineHeight" data-delta="-0.1">−</button>
+                            <output data-out="lineHeight"></output>
+                            <button type="button" data-step="lineHeight" data-delta="0.1">+</button>
+                        </div>
+                    </div>
+                    <div class="sf-ctrl-row">
+                        <span>对齐方式</span>
+                        <div class="sf-align-group">
+                            ${ALIGNS.map(([v, l]) => `<button type="button" class="sf-align-btn" data-align="${v}" aria-pressed="false">${l}</button>`).join('')}
+                        </div>
+                    </div>
+                    <div class="sf-slider-item">
+                        <div class="sf-slider-head"><span>左右边距</span><output data-out="sideSpace"></output></div>
+                        <input type="range" name="sideSpace" min="12" max="64" step="2">
+                    </div>
+                    <div class="sf-slider-item">
+                        <div class="sf-slider-head"><span>顶部留白</span><output data-out="topSpace"></output></div>
+                        <input type="range" name="topSpace" min="0" max="120" step="2">
+                    </div>
+                    <div class="sf-slider-item">
+                        <div class="sf-slider-head"><span>底部留白</span><output data-out="bottomSpace"></output></div>
+                        <input type="range" name="bottomSpace" min="0" max="120" step="2">
+                    </div>
+                    <div class="sf-slider-item">
+                        <div class="sf-slider-head"><span>段落间距</span><output data-out="paraGap"></output></div>
+                        <input type="range" name="paraGap" min="0" max="2" step="0.05">
+                    </div>
+                </div>
+                <div>
+                    <div class="sf-sec-title">翻页动效</div>
+                    <div class="sf-flip-grid">
+                        ${FLIPS.map(([m, l]) => `<button type="button" class="sf-flip-btn" data-flip="${m}" aria-pressed="false">${l}</button>`).join('')}
+                    </div>
+                </div>
+                <button type="button" class="sf-ghost-btn" data-act="reset-typo">恢复默认排版</button>
+            </div>
+            <div class="sf-pane" data-pane="bg">
+                <div class="sf-sec-title">本地背景 · <span id="sf-bg-cnt">0</span> / ${MAX_BG}</div>
+                <div class="sf-bg-grid" id="sf-bg-grid"></div>
+                <input type="file" name="bgFile" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+                <p class="sf-note">启用壁纸后，状态栏、底栏与翻页纸背会自动吸取壁纸色调；点“色彩”里的预设纸色可切回纯色。</p>
+            </div>
+            <div class="sf-pane" data-pane="music">
+                <div class="sf-mu-card">
+                    <div class="sf-mu-now">
+                        <div class="sf-mu-cover" id="sf-mu-cover">${ICONS.note}</div>
+                        <div class="sf-mu-info">
+                            <div class="sf-mu-title" id="sf-mu-title">Now Playing</div>
+                            <div class="sf-mu-artist" id="sf-mu-artist">搜索歌曲、粘贴网易云链接或导入本地音频</div>
+                        </div>
+                    </div>
+                    <div class="sf-mu-lrc" id="sf-mu-lrc">
+                        <div class="sf-mu-lrc-cur" id="sf-mu-lrc-cur">暂无歌词</div>
+                        <div class="sf-mu-lrc-nxt" id="sf-mu-lrc-nxt"></div>
+                    </div>
+                    <div class="sf-mu-prog-row">
+                        <span id="sf-mu-cur-t">00:00</span>
+                        <input type="range" id="sf-mu-seek" min="0" max="100" step="0.5" value="0">
+                        <span id="sf-mu-dur-t">00:00</span>
+                    </div>
+                    <div class="sf-mu-controls">
+                        <button type="button" class="sf-mu-icon-btn" id="sf-mu-mode" title="循环模式">${ICONS.loop}</button>
+                        <div class="sf-mu-transport">
+                            <button type="button" class="sf-mu-icon-btn" id="sf-mu-prev" title="上一首">${ICONS.prev}</button>
+                            <button type="button" class="sf-mu-play-btn" id="sf-mu-play" title="播放/暂停">${ICONS.play}</button>
+                            <button type="button" class="sf-mu-icon-btn" id="sf-mu-next" title="下一首">${ICONS.next}</button>
+                        </div>
+                        <div class="sf-mu-vol">
+                            ${ICONS.vol}
+                            <input type="range" id="sf-mu-vol" min="0" max="1" step="0.05" value="0.8">
+                        </div>
+                    </div>
+                </div>
+                <div class="sf-mu-search-wrap">
+                    <input type="search" class="sf-mu-input" id="sf-mu-query" placeholder="搜歌名 / 歌手，或贴网易云链接…">
+                    <button type="button" class="sf-mu-pill-btn" id="sf-mu-search-btn">搜索</button>
+                </div>
+                <div class="sf-mu-tools">
+                    <button type="button" id="sf-mu-import-link">导入链接/歌单</button>
+                    <button type="button" id="sf-mu-upload-btn">本地音频</button>
+                    <button type="button" id="sf-mu-clear-btn">清空歌单</button>
+                </div>
+                <input type="file" id="sf-mu-file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg" multiple hidden>
+                <div id="sf-mu-search-box" style="display:none;">
+                    <div class="sf-sec-title" style="display:flex;justify-content:space-between;align-items:center;">
+                        <span id="sf-mu-search-title">搜索结果</span>
+                        <button type="button" id="sf-mu-close-search" style="border:0;background:transparent;color:var(--sf-sh-muted);font-size:11.5px;cursor:pointer;">收起</button>
+                    </div>
+                    <div class="sf-mu-list" id="sf-mu-results"></div>
+                </div>
+                <div>
+                    <div class="sf-sec-title">播放列表 · <span id="sf-mu-cnt">0</span></div>
+                    <div class="sf-mu-list" id="sf-mu-playlist"></div>
+                </div>
+            </div>
+            <div class="sf-pane" data-pane="pref">
+                <label class="sf-switch-row">
+                    <span>隐藏悬浮球</span>
+                    <input type="checkbox" class="sf-switch" name="hideFloat">
+                </label>
+                <button type="button" class="sf-ghost-btn" data-act="open-dir">打开章节目录</button>
+                <p class="sf-note">隐藏悬浮球后，仍可点顶栏「扩展」面板、底栏魔棒菜单或阅读页右上角「···」打开阅读设置。</p>
+                <p class="sf-note">点面板右上角日/月图标切换浅色与夜间面板；点页面顶部唤出顶栏，点底部唤出输入框，点右上角「···」查看思维链。</p>
+            </div>
+        `;
+        document.body.appendChild(setDlg);
+
+        /* ---- 右上角 ··· 消息信息与思维链抽屉 ---- */
+        const infoDlg = document.createElement('dialog');
+        infoDlg.id = 'sf-info';
+        infoDlg.className = 'sf-sheet';
+        infoDlg.innerHTML = `
+            <div class="sf-handle"></div>
+            <div class="sf-sheet-head">
+                <h2>消息信息与思维链</h2>
+                <button type="button" class="sf-circle-btn" data-close aria-label="关闭">${ICONS.close}</button>
+            </div>
+            <dl class="sf-meta-grid">
+                <div class="sf-meta-card"><dt>耗时</dt><dd data-timer>暂无</dd></div>
+                <div class="sf-meta-card"><dt>Token</dt><dd data-tokens>暂无</dd></div>
+                <div class="sf-meta-card"><dt>版本</dt><dd data-swipe>1 / 1</dd></div>
+            </dl>
+            <div class="sf-reasoning-head"><span>思维链</span><small data-state></small></div>
+            <div class="sf-reasoning-box" tabindex="0"></div>
+            <div class="sf-info-btns">
+                <button type="button" data-sw="left">上一版本</button>
+                <button type="button" data-sw="right">下一版本 / 换一条</button>
+                <button type="button" data-open-dir>章节目录</button>
+                <button type="button" data-open-set>阅读设置</button>
+            </div>
+        `;
+        document.body.appendChild(infoDlg);
+
+        /* ---- 章节目录抽屉 ---- */
+        const dirDlg = document.createElement('dialog');
+        dirDlg.id = 'sf-dir';
+        dirDlg.className = 'sf-sheet';
+        dirDlg.innerHTML = `
+            <div class="sf-handle"></div>
+            <div class="sf-sheet-head">
+                <h2>章节目录 <small data-dir-total style="font-size:12px;font-weight:400;color:var(--sf-sh-muted);margin-left:6px;"></small></h2>
+                <button type="button" class="sf-circle-btn" data-close aria-label="关闭">${ICONS.close}</button>
+            </div>
+            <button type="button" class="sf-ghost-btn" data-load-earlier>加载更早的消息</button>
+            <div class="sf-dir-list"></div>
+        `;
+        document.body.appendChild(dirDlg);
+
+        [setDlg, infoDlg, dirDlg].forEach(d => {
+            d.addEventListener('click', e => {
+                if (e.target === d) {
+                    const r = d.getBoundingClientRect();
+                    if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) d.close();
+                }
+            });
+        });
+
+        /* ==================== 音乐播放器内核（多源可靠搜歌 + 音源自动容错） ==================== */
+        const musicState = {
+            list: [],
+            idx: 0,
+            mode: 'loop',
+            volume: 0.8
+        };
+        try {
+            const saved = JSON.parse(localStorage.getItem(MUSIC_KEY) || '{}');
+            if (Array.isArray(saved.list)) musicState.list = saved.list;
+            if (Number.isInteger(saved.idx)) musicState.idx = saved.idx;
+            if (['loop', 'one', 'shuffle'].includes(saved.mode)) musicState.mode = saved.mode;
+            if (Number.isFinite(Number(saved.volume))) musicState.volume = Math.max(0, Math.min(1, Number(saved.volume)));
+        } catch {}
+
+        const saveMusic = () => { try { localStorage.setItem(MUSIC_KEY, JSON.stringify(musicState)); } catch {} };
+
+        const audio = new Audio();
+        audio.preload = 'metadata';
+        audio.volume = musicState.volume;
+        let currentAudioBlobUrl = null;
+        let parsedLyrics = [];
+        let activeMetingIdx = 0;
+        let isSeekingMusic = false;
+        let retryStep = 0;
+
+        const fmtTime = sec => {
+            if (!Number.isFinite(sec) || sec < 0) return '00:00';
+            const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        };
+
+        async function fetchWithTimeout(url, ms = 7500) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), ms);
+            try {
+                const res = await fetch(url, { signal: ctrl.signal });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        function parseLrc(text) {
+            if (!text || typeof text !== 'string') return [];
+            const lines = [];
+            for (const raw of text.split(/\r?\n/)) {
+                const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
+                if (!tags.length) continue;
+                const content = raw.replace(/\[\d{1,3}:\d{2}(?:\.(\d{1,3}))?\]/g, '').trim();
+                if (!content) continue;
+                for (const m of tags) {
+                    const ms = m[3] ? Number(m[3].padEnd(3, '0')) / 1000 : 0;
+                    lines.push({ time: Number(m[1]) * 60 + Number(m[2]) + ms, text: content });
+                }
+            }
+            lines.sort((a, b) => a.time - b.time);
+            return lines;
+        }
+
+        async function metingFetch(type, id) {
+            let lastErr = null;
+            for (let offset = 0; offset < METING_APIS.length; offset++) {
+                const idx = (activeMetingIdx + offset) % METING_APIS.length;
+                const base = METING_APIS[idx];
+                const sep = base.includes('?') ? '&' : '?';
+                const url = `${base}${sep}server=netease&type=${type}&id=${encodeURIComponent(id)}`;
+                try {
+                    const res = await fetchWithTimeout(url, 7000);
+                    const text = await res.text();
+                    if (type === 'lrc') { activeMetingIdx = idx; return text; }
+                    const json = JSON.parse(text);
+                    if (json) { activeMetingIdx = idx; return json; }
+                } catch (err) {
+                    lastErr = err;
+                }
+            }
+            throw lastErr || new Error('接口暂不可用');
+        }
+
+        function makeTrackObj({ title, artist, url = '', pic = '', lrc = '', neteaseId = '', picId = '', source = 'netease', localKey = '' }) {
+            return {
+                id: crypto?.randomUUID?.() || `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                title: String(title || '未知歌曲').trim(),
+                artist: String(artist || '未知歌手').trim(),
+                url: String(url || '').trim(),
+                pic: String(pic || '').trim(),
+                lrc: String(lrc || '').trim(),
+                neteaseId: String(neteaseId || '').trim(),
+                picId: String(picId || '').trim(),
+                source: String(source || 'netease'),
+                localKey: String(localKey || '')
+            };
+        }
+
+        // 多源聚合搜歌：GDStudio -> NetStart CloudSearch -> Qijieya CloudSearch -> Meting
+        async function searchSongsMultiSource(keyword) {
+            const q = encodeURIComponent(keyword);
+
+            // 源 1：GDStudio 音乐聚合接口（CORS 友好，自动批量补全专辑封面）
+            try {
+                const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=search&source=netease&name=${q}&count=15&pages=1`, 7000);
+                const arr = await res.json();
+                if (Array.isArray(arr) && arr.length) {
+                    const list = arr.map(it => makeTrackObj({
+                        title: it.name,
+                        artist: Array.isArray(it.artist) ? it.artist.join(' / ') : it.artist,
+                        neteaseId: it.id,
+                        picId: it.pic_id || '',
+                        source: it.source || 'netease'
+                    }));
+                    // 并发批量补全专辑封面
+                    await enrichCoversBatch(list);
+                    return list;
+                }
+            } catch {}
+
+            // 源 2：NetStart 网易云 CloudSearch 接口
+            try {
+                const res = await fetchWithTimeout(`https://apis.netstart.cn/music/cloudsearch?keywords=${q}&limit=15`, 7000);
+                const data = await res.json();
+                const songs = data?.result?.songs;
+                if (Array.isArray(songs) && songs.length) {
+                    return songs.map(s => makeTrackObj({
+                        title: s.name,
+                        artist: Array.isArray(s.ar) ? s.ar.map(a => a.name).join(' / ') : '',
+                        pic: s.al?.picUrl ? s.al.picUrl.replace(/^http:/, 'https:') + '?param=160y160' : '',
+                        neteaseId: s.id,
+                        source: 'netease'
+                    }));
+                }
+            } catch {}
+
+            // 源 3：Qijieya 网易云 CloudSearch 接口
+            try {
+                const res = await fetchWithTimeout(`https://163api.qijieya.cn/cloudsearch?keywords=${q}&limit=15`, 7000);
+                const data = await res.json();
+                const songs = data?.result?.songs;
+                if (Array.isArray(songs) && songs.length) {
+                    return songs.map(s => makeTrackObj({
+                        title: s.name,
+                        artist: Array.isArray(s.ar) ? s.ar.map(a => a.name).join(' / ') : '',
+                        pic: s.al?.picUrl ? s.al.picUrl.replace(/^http:/, 'https:') + '?param=160y160' : '',
+                        neteaseId: s.id,
+                        source: 'netease'
+                    }));
+                }
+            } catch {}
+
+            // 源 4：Meting 兜底
+            try {
+                const raw = await metingFetch('search', keyword);
+                if (Array.isArray(raw) && raw.length) {
+                    return raw.slice(0, 15).map(it => {
+                        const url = String(it?.url || '');
+                        const m = url.match(/[?&]id=(\d+)/);
+                        return makeTrackObj({
+                            title: it.name || it.title,
+                            artist: it.artist || it.author,
+                            url, pic: it.pic || '', lrc: it.lrc || '',
+                            neteaseId: it.id || (m ? m[1] : '')
+                        });
+                    });
+                }
+            } catch {}
+
+            throw new Error('所有搜歌节点均无响应，请检查网络或改用链接/本地音频');
+        }
+
+        // 解析可播放音源（依次尝试 GDStudio -> Meting -> 网易云外链）
+        async function resolvePlayableUrl(track, attempt = 0) {
+            if (!track.neteaseId) return track.url || '';
+
+            if (attempt === 0) {
+                try {
+                    const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=url&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.neteaseId)}&br=320`, 7000);
+                    const data = await res.json();
+                    if (data?.url && /^https?:\/\//i.test(data.url)) return data.url.replace(/^http:/, 'https:');
+                } catch {}
+            }
+
+            if (attempt <= 1) {
+                try {
+                    const res = await metingFetch('song', track.neteaseId);
+                    const first = Array.isArray(res) ? res[0] : res;
+                    if (first?.url) {
+                        if (first.pic && !track.pic) track.pic = first.pic;
+                        if (first.lrc && !track.lrc) track.lrc = first.lrc;
+                        return first.url;
+                    }
+                } catch {}
+            }
+
+            return `https://music.163.com/song/media/outer/url?id=${track.neteaseId}.mp3`;
+        }
+
+        function normalizePicUrl(u) {
+            if (!u || typeof u !== 'string') return '';
+            let s = u.trim().replace(/^http:\/\//i, 'https://');
+            if (/music\.126\.net/i.test(s) && !s.includes('param=')) {
+                s += (s.includes('?') ? '&' : '?') + 'param=240y240';
+            }
+            return s;
+        }
+
+        async function enrichCoversBatch(tracks) {
+            const ids = tracks.filter(t => !t.pic && t.neteaseId).map(t => t.neteaseId);
+            if (!ids.length) return;
+            const endpoints = [
+                `https://apis.netstart.cn/music/song/detail?ids=${ids.join(',')}`,
+                `https://163api.qijieya.cn/song/detail?ids=${ids.join(',')}`
+            ];
+            for (const ep of endpoints) {
+                try {
+                    const res = await fetchWithTimeout(ep, 4500);
+                    const data = await res.json();
+                    if (Array.isArray(data?.songs) && data.songs.length) {
+                        const map = new Map();
+                        data.songs.forEach(s => {
+                            if (s?.id && s?.al?.picUrl) map.set(String(s.id), normalizePicUrl(s.al.picUrl));
+                        });
+                        tracks.forEach(t => {
+                            if (!t.pic && map.has(String(t.neteaseId))) t.pic = map.get(String(t.neteaseId));
+                        });
+                        return;
+                    }
+                } catch {}
+            }
+        }
+
+        async function resolveTrackCover(track) {
+            if (!track) return;
+            if (track.pic) {
+                track.pic = normalizePicUrl(track.pic);
+                return;
+            }
+            let found = '';
+            // 1. 优先用网易云详情接口拿高清专辑封面
+            if (track.neteaseId) {
+                for (const ep of [
+                    `https://apis.netstart.cn/music/song/detail?ids=${encodeURIComponent(track.neteaseId)}`,
+                    `https://163api.qijieya.cn/song/detail?ids=${encodeURIComponent(track.neteaseId)}`
+                ]) {
+                    try {
+                        const res = await fetchWithTimeout(ep, 5000);
+                        const data = await res.json();
+                        const picUrl = data?.songs?.[0]?.al?.picUrl;
+                        if (picUrl) { found = normalizePicUrl(picUrl); break; }
+                    } catch {}
+                }
+            }
+            // 2. 备用 GDStudio pic 接口
+            if (!found && track.picId) {
+                try {
+                    const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=pic&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.picId)}&size=300`, 5000);
+                    const data = await res.json();
+                    if (data?.url) found = normalizePicUrl(data.url);
+                } catch {}
+            }
+            // 3. 备用 Meting song 接口
+            if (!found && track.neteaseId) {
+                try {
+                    const res = await metingFetch('song', track.neteaseId);
+                    const first = Array.isArray(res) ? res[0] : res;
+                    if (first?.pic) found = normalizePicUrl(first.pic);
+                } catch {}
+            }
+            if (found) {
+                track.pic = found;
+                saveMusic();
+                updateMusicUI();
+            }
+        }
+
+        function setCoverBox(box, picUrl, fallbackHtml) {
+            box.replaceChildren();
+            if (picUrl) {
+                const img = document.createElement('img');
+                img.src = normalizePicUrl(picUrl);
+                img.referrerPolicy = 'no-referrer';
+                img.alt = '';
+                img.onerror = () => { box.innerHTML = fallbackHtml; };
+                box.appendChild(img);
+            } else {
+                box.innerHTML = fallbackHtml;
+            }
+        }
+
+        function renderLyricsAt(sec) {
+            const curEl = setDlg.querySelector('#sf-mu-lrc-cur');
+            const nxtEl = setDlg.querySelector('#sf-mu-lrc-nxt');
+            if (!parsedLyrics.length) {
+                curEl.textContent = audio.src ? '纯音乐 · 静心阅读' : '暂无歌词';
+                nxtEl.textContent = '';
+                return;
+            }
+            let lo = 0, hi = parsedLyrics.length - 1, ans = 0;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (parsedLyrics[mid].time <= sec + 0.15) { ans = mid; lo = mid + 1; }
+                else hi = mid - 1;
+            }
+            curEl.textContent = parsedLyrics[ans]?.text || '';
+            nxtEl.textContent = parsedLyrics[ans + 1]?.text || '';
+        }
+
+        async function loadTrackLyrics(track) {
+            parsedLyrics = [];
+            renderLyricsAt(0);
+            if (!track) return;
+            try {
+                let raw = '';
+                if (track.lrc && /^https?:\/\//i.test(track.lrc)) {
+                    const r = await fetchWithTimeout(track.lrc, 6000);
+                    raw = await r.text();
+                } else if (track.lrc && track.lrc.includes('[')) {
+                    raw = track.lrc;
+                } else if (track.neteaseId) {
+                    try {
+                        const r = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=lyric&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.neteaseId)}`, 6000);
+                        const d = await r.json();
+                        raw = d?.lyric || '';
+                    } catch {}
+                    if (!raw) {
+                        try { raw = await metingFetch('lrc', track.neteaseId); } catch {}
+                    }
+                }
+                if (musicState.list[musicState.idx]?.id === track.id) {
+                    parsedLyrics = parseLrc(raw);
+                    renderLyricsAt(audio.currentTime || 0);
+                }
+            } catch {}
+        }
+
+        function updateMusicUI() {
+            const track = musicState.list[musicState.idx] || null;
+            setDlg.querySelector('#sf-mu-title').textContent = track ? track.title : 'Now Playing';
+            setDlg.querySelector('#sf-mu-artist').textContent = track ? track.artist : '搜索歌曲、粘贴网易云链接或导入本地音频';
+            const cov = setDlg.querySelector('#sf-mu-cover');
+            setCoverBox(cov, track?.pic || '', ICONS.note);
+            if (track && !track.pic && (track.neteaseId || track.picId)) {
+                resolveTrackCover(track);
+            }
+            const playing = !audio.paused && !!audio.src;
+            setDlg.querySelector('#sf-mu-play').innerHTML = playing ? ICONS.pause : ICONS.play;
+            fab.classList.toggle('is-playing', playing);
+
+            setDlg.querySelector('#sf-mu-mode').innerHTML = ICONS[musicState.mode] || ICONS.loop;
+            setDlg.querySelector('#sf-mu-vol').value = String(musicState.volume);
+            setDlg.querySelector('#sf-mu-cnt').textContent = String(musicState.list.length);
+
+            const listEl = setDlg.querySelector('#sf-mu-playlist');
+            listEl.replaceChildren();
+            if (!musicState.list.length) {
+                const empty = document.createElement('p');
+                empty.className = 'sf-note';
+                empty.textContent = '播放列表为空，搜索歌名或导入本地音频开始听歌。';
+                listEl.appendChild(empty);
+                return;
+            }
+            musicState.list.forEach((item, i) => {
+                const row = document.createElement('div');
+                row.className = 'sf-mu-row' + (i === musicState.idx ? ' is-active' : '');
+                const thumb = document.createElement('div');
+                thumb.className = 'sf-mu-thumb';
+                setCoverBox(thumb, item.pic || '', '<span style="font-size:13px;">♪</span>');
+                row.appendChild(thumb);
+                const meta = document.createElement('div');
+                meta.className = 'sf-mu-row-meta';
+                const nm = document.createElement('div');
+                nm.className = 'sf-mu-row-name';
+                nm.textContent = `${i + 1}. ${item.title}`;
+                const sub = document.createElement('div');
+                sub.className = 'sf-mu-row-sub';
+                sub.textContent = item.localKey ? `${item.artist} · 本地` : item.artist;
+                meta.append(nm, sub);
+                row.addEventListener('click', () => playTrackAt(i, true));
+
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'sf-mu-row-act';
+                del.textContent = '×';
+                del.addEventListener('click', async e => {
+                    e.stopPropagation();
+                    const removed = musicState.list.splice(i, 1)[0];
+                    if (removed?.localKey) await dbDel(removed.localKey);
+                    if (i === musicState.idx) {
+                        audio.pause();
+                        audio.removeAttribute('src');
+                        parsedLyrics = [];
+                        if (musicState.idx >= musicState.list.length) musicState.idx = Math.max(0, musicState.list.length - 1);
+                    } else if (i < musicState.idx) {
+                        musicState.idx--;
+                    }
+                    saveMusic(); updateMusicUI(); renderLyricsAt(0);
+                });
+                row.append(meta, del);
+                listEl.appendChild(row);
+            });
+        }
+
+        async function playTrackAt(index, autoplay = true) {
+            if (!musicState.list.length) return;
+            musicState.idx = ((index % musicState.list.length) + musicState.list.length) % musicState.list.length;
+            const track = musicState.list[musicState.idx];
+            saveMusic();
+            retryStep = 0;
+
+            if (currentAudioBlobUrl) {
+                URL.revokeObjectURL(currentAudioBlobUrl);
+                currentAudioBlobUrl = null;
+            }
+
+            updateMusicUI();
+            resolveTrackCover(track);
+
+            let src = track.url || '';
+            if (track.localKey) {
+                try {
+                    const blob = await dbGet(track.localKey);
+                    if (!blob) { showToast('本地音频文件已失效'); return; }
+                    currentAudioBlobUrl = URL.createObjectURL(blob);
+                    src = currentAudioBlobUrl;
+                } catch {
+                    showToast('读取本地音频失败');
+                    return;
+                }
+            } else if (!src && track.neteaseId) {
+                setDlg.querySelector('#sf-mu-lrc-cur').textContent = '正在获取音源…';
+                src = await resolvePlayableUrl(track, 0);
+                if (src) { track.url = src; saveMusic(); }
+            }
+
+            if (!src) {
+                showToast('未获取到可用音源');
+                updateMusicUI();
+                return;
+            }
+
+            audio.src = src;
+            updateMusicUI();
+            loadTrackLyrics(track);
+            if (autoplay) {
+                audio.play().then(updateMusicUI).catch(() => {
+                    showToast('请点击 ▶ 开始播放');
+                    updateMusicUI();
+                });
+            }
+        }
+
+        function playNextTrack(step = 1) {
+            if (!musicState.list.length) return;
+            if (musicState.mode === 'shuffle' && musicState.list.length > 1) {
+                let nxt = musicState.idx;
+                while (nxt === musicState.idx) nxt = Math.floor(Math.random() * musicState.list.length);
+                playTrackAt(nxt, true);
+            } else {
+                playTrackAt(musicState.idx + step, true);
+            }
+        }
+
+        audio.addEventListener('timeupdate', () => {
+            const cur = audio.currentTime || 0;
+            const dur = audio.duration || 0;
+            setDlg.querySelector('#sf-mu-cur-t').textContent = fmtTime(cur);
+            setDlg.querySelector('#sf-mu-dur-t').textContent = fmtTime(dur);
+            if (!isSeekingMusic && dur > 0) {
+                const seek = setDlg.querySelector('#sf-mu-seek');
+                seek.max = String(dur);
+                seek.value = String(cur);
+            }
+            renderLyricsAt(cur);
+        });
+        audio.addEventListener('play', updateMusicUI);
+        audio.addEventListener('pause', updateMusicUI);
+        audio.addEventListener('ended', () => {
+            if (musicState.mode === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); }
+            else playNextTrack(1);
+        });
+        audio.addEventListener('error', async () => {
+            const track = musicState.list[musicState.idx];
+            if (track?.neteaseId && retryStep < 2) {
+                retryStep++;
+                activeMetingIdx = (activeMetingIdx + 1) % METING_APIS.length;
+                const nextUrl = await resolvePlayableUrl(track, retryStep);
+                if (nextUrl && nextUrl !== audio.src) {
+                    track.url = nextUrl;
+                    saveMusic();
+                    audio.src = nextUrl;
+                    audio.play().catch(() => {});
+                    return;
+                }
+            }
+            showToast('该曲目无法播放（可能是VIP或版权限制）');
+            updateMusicUI();
+        });
+
+        setDlg.querySelector('#sf-mu-play').addEventListener('click', () => {
+            if (!musicState.list.length) { showToast('请先搜索或导入歌曲'); return; }
+            if (!audio.src) { playTrackAt(musicState.idx, true); return; }
+            if (audio.paused) audio.play().catch(() => showToast('播放失败'));
+            else audio.pause();
+        });
+        setDlg.querySelector('#sf-mu-prev').addEventListener('click', () => playNextTrack(-1));
+        setDlg.querySelector('#sf-mu-next').addEventListener('click', () => playNextTrack(1));
+        setDlg.querySelector('#sf-mu-mode').addEventListener('click', () => {
+            const order = ['loop', 'one', 'shuffle'];
+            musicState.mode = order[(order.indexOf(musicState.mode) + 1) % order.length];
+            saveMusic(); updateMusicUI();
+            showToast(musicState.mode === 'loop' ? '列表循环' : musicState.mode === 'one' ? '单曲循环' : '随机播放');
+        });
+        setDlg.querySelector('#sf-mu-vol').addEventListener('input', e => {
+            musicState.volume = Number(e.target.value);
+            audio.volume = musicState.volume;
+            saveMusic();
+        });
+        const muSeek = setDlg.querySelector('#sf-mu-seek');
+        muSeek.addEventListener('pointerdown', () => { isSeekingMusic = true; });
+        muSeek.addEventListener('input', () => { setDlg.querySelector('#sf-mu-cur-t').textContent = fmtTime(Number(muSeek.value)); });
+        muSeek.addEventListener('change', () => {
+            isSeekingMusic = false;
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                audio.currentTime = Math.min(audio.duration, Math.max(0, Number(muSeek.value)));
+            }
+        });
+
+        async function runMusicSearch() {
+            const q = setDlg.querySelector('#sf-mu-query').value.trim();
+            if (!q) return showToast('请输入歌名或歌手');
+            if (/^https?:\/\//i.test(q)) { return importMusicLink(); }
+            const btn = setDlg.querySelector('#sf-mu-search-btn');
+            btn.disabled = true; btn.textContent = '搜索中…';
+            try {
+                const items = await searchSongsMultiSource(q);
+                const box = setDlg.querySelector('#sf-mu-search-box');
+                const resEl = setDlg.querySelector('#sf-mu-results');
+                setDlg.querySelector('#sf-mu-search-title').textContent = `搜索结果 · ${items.length} 首`;
+                resEl.replaceChildren();
+                items.forEach(item => {
+                    const row = document.createElement('div');
+                    row.className = 'sf-mu-row';
+                    const thumb = document.createElement('div');
+                    thumb.className = 'sf-mu-thumb';
+                    setCoverBox(thumb, item.pic || '', '<span style="font-size:13px;">♪</span>');
+                    row.appendChild(thumb);
+                    const meta = document.createElement('div');
+                    meta.className = 'sf-mu-row-meta';
+                    const nm = document.createElement('div');
+                    nm.className = 'sf-mu-row-name'; nm.textContent = item.title;
+                    const sub = document.createElement('div');
+                    sub.className = 'sf-mu-row-sub'; sub.textContent = item.artist;
+                    meta.append(nm, sub);
+
+                    const addBtn = document.createElement('button');
+                    addBtn.type = 'button'; addBtn.className = 'sf-mu-row-act'; addBtn.textContent = '+';
+                    addBtn.title = '加入列表';
+                    addBtn.addEventListener('click', e => {
+                        e.stopPropagation();
+                        musicState.list.push(item);
+                        saveMusic(); updateMusicUI();
+                        showToast(`已加入：${item.title}`);
+                    });
+
+                    row.addEventListener('click', () => {
+                        musicState.list.push(item);
+                        saveMusic();
+                        playTrackAt(musicState.list.length - 1, true);
+                    });
+                    row.append(meta, addBtn);
+                    resEl.appendChild(row);
+                });
+                box.style.display = 'block';
+            } catch (err) {
+                showToast(err?.message || '搜歌失败');
+            } finally {
+                btn.disabled = false; btn.textContent = '搜索';
+            }
+        }
+
+        async function importMusicLink() {
+            const raw = setDlg.querySelector('#sf-mu-query').value.trim();
+            if (!raw) return showToast('请先在输入框粘贴网易云链接/ID 或音频直链');
+            const btn = setDlg.querySelector('#sf-mu-import-link');
+            btn.disabled = true; btn.textContent = '解析中…';
+            try {
+                const plMatch = raw.match(/playlist[^\d]*(\d+)/i);
+                const songMatch = raw.match(/song[^\d]*(\d+)/i) || (/^\d{5,12}$/.test(raw) ? [raw, raw] : null);
+                if (plMatch) {
+                    const data = await metingFetch('playlist', plMatch[1]);
+                    const items = (Array.isArray(data) ? data : []).map(it => {
+                        const url = String(it?.url || '');
+                        const m = url.match(/[?&]id=(\d+)/);
+                        return makeTrackObj({
+                            title: it.name || it.title,
+                            artist: it.artist || it.author,
+                            url, pic: it.pic || '', lrc: it.lrc || '',
+                            neteaseId: it.id || (m ? m[1] : '')
+                        });
+                    });
+                    if (!items.length) throw new Error('歌单为空或无法解析');
+                    musicState.list.push(...items);
+                    saveMusic(); updateMusicUI();
+                    showToast(`已导入歌单 ${items.length} 首歌曲`);
+                } else if (songMatch) {
+                    const item = makeTrackObj({ title: `单曲 ${songMatch[1]}`, artist: '网易云', neteaseId: songMatch[1] });
+                    try {
+                        const data = await metingFetch('song', songMatch[1]);
+                        const first = Array.isArray(data) ? data[0] : data;
+                        if (first) {
+                            item.title = first.name || first.title || item.title;
+                            item.artist = first.artist || first.author || item.artist;
+                            item.url = first.url || '';
+                            item.pic = first.pic || '';
+                            item.lrc = first.lrc || '';
+                        }
+                    } catch {}
+                    musicState.list.push(item);
+                    saveMusic();
+                    playTrackAt(musicState.list.length - 1, true);
+                    showToast(`已导入：${item.title}`);
+                } else if (/^https?:\/\//i.test(raw)) {
+                    const cleanName = decodeURIComponent(raw.split('/').pop()?.split('?')[0] || '网络音频').replace(/\.[^.]+$/, '');
+                    musicState.list.push(makeTrackObj({ title: cleanName || '网络音频', artist: '音频直链', url: raw }));
+                    saveMusic();
+                    playTrackAt(musicState.list.length - 1, true);
+                    showToast('已添加音频直链');
+                } else {
+                    throw new Error('请粘贴网易云链接或直接点「搜索」');
+                }
+                setDlg.querySelector('#sf-mu-query').value = '';
+            } catch (err) {
+                showToast(err?.message || '解析失败');
+            } finally {
+                btn.disabled = false; btn.textContent = '导入链接/歌单';
+            }
+        }
+
+        setDlg.querySelector('#sf-mu-search-btn').addEventListener('click', runMusicSearch);
+        setDlg.querySelector('#sf-mu-query').addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Enter') { e.preventDefault(); runMusicSearch(); }
+        });
+        setDlg.querySelector('#sf-mu-close-search').addEventListener('click', () => {
+            setDlg.querySelector('#sf-mu-search-box').style.display = 'none';
+        });
+        setDlg.querySelector('#sf-mu-import-link').addEventListener('click', importMusicLink);
+        setDlg.querySelector('#sf-mu-upload-btn').addEventListener('click', () => setDlg.querySelector('#sf-mu-file').click());
+        setDlg.querySelector('#sf-mu-file').addEventListener('change', async e => {
+            const files = [...(e.target.files || [])];
+            e.target.value = '';
+            if (!files.length) return;
+            let added = 0;
+            for (const f of files) {
+                try {
+                    const key = `audio:${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+                    await dbPut(key, f);
+                    const name = (f.name || '本地音频').replace(/\.[^.]+$/, '');
+                    musicState.list.push(makeTrackObj({ title: name, artist: '本地音乐', localKey: key }));
+                    added++;
+                } catch {}
+            }
+            if (added) {
+                saveMusic(); updateMusicUI();
+                showToast(`已导入 ${added} 首本地音频`);
+                if (!audio.src) playTrackAt(musicState.list.length - added, true);
+            }
+        });
+        setDlg.querySelector('#sf-mu-clear-btn').addEventListener('click', async () => {
+            if (!musicState.list.length) return;
+            audio.pause();
+            audio.removeAttribute('src');
+            for (const t of musicState.list) if (t.localKey) await dbDel(t.localKey);
+            musicState.list = []; musicState.idx = 0; parsedLyrics = [];
+            saveMusic(); updateMusicUI(); renderLyricsAt(0);
+            showToast('播放列表已清空');
+        });
+
+        /* ---- 顶底栏与键盘锁高（零全屏切换，零闪退） ---- */
+        const hasOpenDrawer = () => !!document.querySelector('#top-settings-holder .drawer-content.openDrawer, #rightNavHolder .drawer-content.openDrawer');
+        const isTopOpen = () => document.body.classList.contains('sf-top-open');
+        const isBotOpen = () => document.body.classList.contains('sf-bot-open');
+
+        function lockSheldHeight(lock) {
+            clearTimeout(unlockTimer);
+            const sheld = document.getElementById('sheld');
+            if (!sheld) return;
+            if (lock) {
+                const h = lockedSheldH || sheld.clientHeight || window.innerHeight;
+                if (h > 200) {
+                    lockedSheldH = h;
+                    sheld.style.setProperty('height', h + 'px', 'important');
+                    sheld.style.setProperty('bottom', 'auto', 'important');
+                }
+            } else {
+                sheld.style.removeProperty('height');
+                sheld.style.removeProperty('bottom');
+                lockedSheldH = 0;
+            }
+        }
+
+        function syncBottomPos() {
+            const form = document.getElementById('form_sheld');
+            if (!isBotOpen() || !form) return;
+            const vv = window.visualViewport;
+            const ih = window.innerHeight || document.documentElement.clientHeight || 0;
+            let gap = 0;
+            if (vv && ih - vv.height > 100) {
+                gap = Math.max(0, Math.round(ih - (vv.height + (vv.offsetTop || 0))));
+            }
+            form.style.setProperty('bottom', gap + 'px', 'important');
+        }
+
+        function setTopBar(open) {
+            const show = !!open;
+            const was = isTopOpen();
+            document.body.classList.toggle('sf-top-open', show);
+            if (show) setBotBar(false);
+            else if (was) lastBarCloseTime = Date.now();
+        }
+
+        function setBotBar(open) {
+            const show = !!open;
+            const was = isBotOpen();
+            const form = document.getElementById('form_sheld');
+            document.body.classList.toggle('sf-bot-open', show);
+            if (show) {
+                document.body.classList.remove('sf-top-open');
+                lockSheldHeight(true);
+                syncBottomPos();
+                setTimeout(syncBottomPos, 60);
+            } else {
+                if (was) lastBarCloseTime = Date.now();
+                if (form) {
+                    form.style.removeProperty('bottom');
+                    if (form.contains(document.activeElement)) document.activeElement?.blur?.();
+                }
+                clearTimeout(unlockTimer);
+                unlockTimer = setTimeout(() => {
+                    if (!isBotOpen() && !document.body.classList.contains('sf-kb-open')) {
+                        lockSheldHeight(false);
+                        if (enabled) layout();
+                    }
+                }, 220);
+            }
+        }
+
+        function closeBars() {
+            lastBarCloseTime = Date.now();
+            if (!hasOpenDrawer()) setTopBar(false);
+            setBotBar(false);
+        }
+
+        function updateVP() {
+            vpRaf = 0;
+            if (!enabled) return;
+            const vv = window.visualViewport;
+            const ih = window.innerHeight || document.documentElement.clientHeight || 0;
+            const kbOpen = !!(vv && ih - vv.height > 100);
+            document.body.classList.toggle('sf-kb-open', kbOpen);
+            document.documentElement.style.setProperty('--sf-vh', kbOpen ? Math.round(vv.height) + 'px' : '100dvh');
+            document.documentElement.style.setProperty('--sf-vtop', kbOpen ? Math.max(0, Math.round(vv.offsetTop || 0)) + 'px' : '0px');
+            syncBottomPos();
+
+            if (wasKbOpen && !kbOpen) {
+                lastBarCloseTime = Date.now();
+                if (!isBotOpen()) {
+                    clearTimeout(unlockTimer);
+                    unlockTimer = setTimeout(() => {
+                        if (!isBotOpen() && !document.body.classList.contains('sf-kb-open')) {
+                            lockSheldHeight(false);
+                            if (enabled) layout();
+                        }
+                    }, 200);
+                }
+            }
+            wasKbOpen = kbOpen;
+        }
+        const schedVP = () => { if (!vpRaf && enabled) vpRaf = requestAnimationFrame(updateVP); };
+
+        /* ---- 原地分栏与整页翻页引擎 ---- */
+        const getViewport = (mes = active) => mes?.querySelector('.sf-viewport') || null;
+        const getMesText = (mes = active) => mes?.querySelector('.mes_text') || null;
+
+        function getExactColWidth(mes = active) {
+            const block = mes?.querySelector('.mes_block');
+            const rawW = block ? block.getBoundingClientRect().width : 0;
+            return rawW > 40 ? Math.floor(rawW) : 0;
+        }
+
+        function totalPagesOf(mes = active) {
+            const v = getViewport(mes);
+            const colW = getExactColWidth(mes) || v?.clientWidth || 0;
+            if (!v || !colW) return 1;
+            return Math.max(1, Math.ceil((v.scrollWidth + 32) / (colW + 40)));
+        }
+
+        function totalChaptersCount(list = messages()) {
+            const ctxLen = window.SillyTavern?.getContext?.()?.chat?.length || 0;
+            const maxFloor = list.reduce((mx, el) => Math.max(mx, (Number(el.getAttribute('mesid')) || 0) + 1), 0);
+            return Math.max(list.length, ctxLen, maxFloor);
+        }
+
+        function updateHeaderFooter() {
+            if (!active) {
+                heading.textContent = '小说阅读器';
+                footLeft.textContent = '';
+                footRight.textContent = '';
+                return;
+            }
+            const ctx = window.SillyTavern?.getContext?.();
+            const ch = ctx?.characters?.[ctx.characterId];
+            const cardName = ch?.name || ch?.data?.name || ctx?.name2 || active.getAttribute('ch_name') || '';
+            const floor = active.getAttribute('mesid') || '0';
+            heading.textContent = `${floor} ${cardName}`.trim();
+
+            const tp = totalPagesOf(active);
+            const len = (getMesText(active)?.innerText || '').replace(/\s+/g, '').length;
+            footLeft.textContent = len ? `${len.toLocaleString()} 字` : '';
+            footRight.textContent = `${page + 1} / ${tp}`;
+        }
+
+        function wrapMessage(mes) {
+            const text = getMesText(mes);
+            if (!text) return;
+            if (!text.parentElement.classList.contains('sf-viewport')) {
+                const vp = document.createElement('div');
+                vp.className = 'sf-viewport';
+                text.before(vp);
+                vp.appendChild(text);
+            }
+            for (const el of text.querySelectorAll('div, section, article, blockquote, pre')) {
+                if (el.classList.contains('sf-flow-break')) continue;
+                if (el.offsetHeight > 140 || el.querySelector('p')) el.classList.add('sf-flow-break');
+            }
+        }
+
+        function unwrapAll() {
+            chat.querySelectorAll('.sf-active').forEach(el => el.classList.remove('sf-active'));
+            chat.querySelectorAll('.sf-flow-break').forEach(el => el.classList.remove('sf-flow-break'));
+            chat.querySelectorAll('.sf-viewport').forEach(vp => vp.replaceWith(...vp.childNodes));
+        }
+
+        function layout() {
+            if (!enabled) return;
+            const v = getViewport();
+            const text = getMesText();
+            const colW = getExactColWidth();
+            if (v && text && colW > 0) {
+                v.style.setProperty('--sf-vp-w', `${colW}px`);
+                text.style.setProperty('--sf-col-w', `${colW}px`);
+                const tp = totalPagesOf();
+                page = Math.max(0, Math.min(page, tp - 1));
+                v.scrollLeft = page * (colW + 40);
+            }
+            const list = messages();
+            const i = list.indexOf(active);
+            if (i >= 0) activeIndex = i;
+            updateHeaderFooter();
+            syncBottomPos();
+        }
+
+        function selectMessage(el, goLast = false) {
+            if (active && active !== el) active.classList.remove('sf-active');
+            active = el;
+            page = 0;
+            if (active) {
+                wrapMessage(active);
+                active.classList.add('sf-active');
+                if (goLast) {
+                    layout();
+                    page = Math.max(0, totalPagesOf(active) - 1);
+                }
+            }
+            layout();
+        }
+
+        function cancelTurn() {
+            if (!turning) return;
+            const cur = turning;
+            turning = null;
+            cur.cancel?.();
+            cur.layer?.remove();
+            cur.rollback?.();
+        }
+
+        function stripIdsAndHandlers(el) {
+            for (const n of [el, ...el.querySelectorAll('*')]) {
+                n.removeAttribute('id');
+                for (const a of [...n.attributes]) if (a.name.startsWith('on')) n.removeAttribute(a.name);
+            }
+        }
+
+        function snapshot() {
+            const srcVp = getViewport();
+            if (!srcVp || !active) return null;
+            const rect = chat.getBoundingClientRect();
+            if (!rect.width || !rect.height) return null;
+
+            const colW = getExactColWidth() || srcVp.clientWidth || 0;
+            const offsetPx = page * (colW + 40);
+
+            const layer = document.createElement('div');
+            layer.className = 'sf-turn-layer';
+            Object.assign(layer.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+            const leaf = document.createElement('div');
+            leaf.className = 'sf-paper-leaf';
+            const cloneChat = document.createElement('div');
+            cloneChat.className = 'sf-chat-clone';
+
+            const hClone = header.cloneNode(true);
+            hClone.className = 'sf-header-clone';
+            hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone');
+            hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone');
+            stripIdsAndHandlers(hClone);
+
+            const mClone = active.cloneNode(true);
+            mClone.querySelectorAll('script, iframe, video, audio, object, embed').forEach(n => n.remove());
+            stripIdsAndHandlers(mClone);
+
+            const cVp = mClone.querySelector('.sf-viewport');
+            const cText = mClone.querySelector('.sf-viewport .mes_text');
+            if (cVp) cVp.scrollLeft = 0;
+            if (cText && offsetPx > 0) {
+                cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
+            }
+
+            const fClone = footer.cloneNode(true);
+            fClone.className = 'sf-footer-clone';
+            stripIdsAndHandlers(fClone);
+
+            cloneChat.append(hClone, mClone, fClone);
+            leaf.append(cloneChat);
+            layer.append(leaf);
+            document.body.appendChild(layer);
+            return { layer, leaf };
+        }
+
+        function turn(dir, interactive = false) {
+            if (!enabled || turning) return false;
+            if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
+
+            const list = messages();
+            const tp = totalPagesOf();
+            const sameCh = page + dir >= 0 && page + dir < tp;
+            const curIdx = list.indexOf(active);
+            if (!sameCh && !list[curIdx + dir]) {
+                if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
+                return false;
+            }
+
+            const original = { active, page };
+            const mode = settings.flipMode;
+            const noAnim = mode === 'none';
+            const before = !noAnim ? snapshot() : null;
+
+            if (sameCh) { page += dir; layout(); }
+            else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
+
+            if (noAnim || !before) { before?.layer.remove(); return true; }
+
+            let paint, snap = before;
+            if (mode !== 'curl') {
+                const after = snapshot();
+                if (!after) { before.layer.remove(); return true; }
+                const vertical = mode === 'vertical';
+                const dist = vertical ? after.layer.clientHeight : after.layer.clientWidth;
+                const mv = a => vertical ? `translate3d(0,${a.toFixed(2)}px,0)` : `translate3d(${a.toFixed(2)}px,0,0)`;
+                if (mode === 'cover') {
+                    if (dir > 0) {
+                        after.layer.replaceChildren(after.leaf, before.leaf);
+                        before.leaf.classList.add('sf-cover-leaf');
+                        paint = e => { before.leaf.style.transform = mv(-Math.max(0, Math.min(1, e)) * dist); };
+                    } else {
+                        after.layer.replaceChildren(before.leaf, after.leaf);
+                        after.leaf.classList.add('sf-cover-leaf');
+                        paint = e => { after.leaf.style.transform = mv((Math.max(0, Math.min(1, e)) - 1) * dist); };
+                    }
+                } else {
+                    after.layer.replaceChildren(before.leaf, after.leaf);
+                    paint = e => {
+                        const c = Math.max(0, Math.min(1, e));
+                        before.leaf.style.transform = mv(-dir * c * dist);
+                        after.leaf.style.transform = mv(dir * (1 - c) * dist);
+                    };
+                }
+                before.layer.remove();
+                snap = after;
+            } else {
+                if (dir < 0) {
+                    const after = snapshot();
+                    if (after) { after.layer.prepend(before.leaf); before.layer.remove(); snap = after; }
+                }
+                const w = snap.layer.getBoundingClientRect().width;
+                const mask = document.createElement('div');
+                mask.className = 'sf-curl-mask';
+                snap.leaf.before(mask);
+                mask.append(snap.leaf);
+
+                const fold = document.createElement('div');
+                fold.className = 'sf-curl-fold';
+                fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
+                snap.layer.append(fold);
+                const [backShadow, flap, castShadow] = fold.children;
+                const maxFlap = Math.min(180, w * 0.34);
+
+                paint = eased => {
+                    const c = Math.max(0, Math.min(1, eased));
+                    const x = w * (dir > 0 ? 1 - c : c);
+                    const shift = x - w;
+                    mask.style.transform = `translate3d(${shift.toFixed(2)}px,0,0)`;
+                    snap.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
+                    const arch = Math.sin(Math.PI * c);
+                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : '1';
+                    fold.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
+                    const flapW = Math.max(2, Math.min(w - x, maxFlap * Math.pow(arch, 0.75)));
+                    flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
+                    backShadow.style.transform = `translate3d(${(-flapW).toFixed(2)}px,0,0)`;
+                    const shade = Math.min(1, arch * 1.35).toFixed(3);
+                    backShadow.style.opacity = shade;
+                    castShadow.style.opacity = shade;
+                };
+            }
+
+            let rafId = 0;
+            const cur = { layer: snap.layer, cancel: () => cancelAnimationFrame(rafId) };
+            turning = cur;
+            const started = performance.now();
+            const dur = mode === 'curl' ? 300 : 250;
+
+            function render(now) {
+                const t = Math.min(1, (now - started) / dur);
+                paint(1 - Math.pow(1 - t, 3.2));
+                if (t < 1) rafId = requestAnimationFrame(render);
+                else { cur.layer.remove(); if (turning === cur) turning = null; }
+            }
+
+            if (interactive) {
+                cur.rollback = () => {
+                    if (original.active?.isConnected) { selectMessage(original.active, false); page = original.page; layout(); }
+                };
+                cur.dragTo = paint;
+                cur.finish = (from, commit) => {
+                    const targetVal = commit ? 1 : 0;
+                    const fDur = Math.max(110, Math.round(120 + 140 * Math.abs(targetVal - from)));
+                    const begin = performance.now();
+                    const step = now => {
+                        const t = Math.min(1, (now - begin) / fDur);
+                        paint(from + (targetVal - from) * (1 - Math.pow(1 - t, 3)));
+                        if (t < 1) rafId = requestAnimationFrame(step);
+                        else {
+                            if (!commit) cur.rollback?.();
+                            cur.rollback = null;
+                            cur.layer.remove();
+                            if (turning === cur) turning = null;
+                        }
+                    };
+                    rafId = requestAnimationFrame(step);
+                };
+                paint(0);
+            } else {
+                render(started);
+            }
+            return true;
+        }
+
+        function sync() {
+            frame = 0;
+            if (!enabled) return;
+            if (chat.firstElementChild !== header) chat.prepend(header);
+            if (chat.lastElementChild !== footer) chat.append(footer);
+            const list = messages();
+            if (!list.length) { active = null; updateHeaderFooter(); return; }
+            if (!active || !list.includes(active)) {
+                cancelTurn();
+                selectMessage(list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
+            } else {
+                wrapMessage(active);
+                active.classList.add('sf-active');
+                layout();
+            }
+        }
+        const schedule = () => { if (enabled && !frame) frame = requestAnimationFrame(sync); };
+
+        function setEnabled(val) {
+            cancelTurn();
+            enabled = !!val;
+            document.documentElement.classList.toggle('sf-lock', enabled);
+            document.body.classList.toggle('sf-reading', enabled);
+            if (enabled) {
+                lockSheldHeight(false);
+                setTopBar(false);
+                setBotBar(false);
+                syncStatusBarColor(true);
+                const list = messages();
+                if (!active || !list.includes(active)) activeIndex = Math.max(0, list.length - 1);
+                sync();
+                requestAnimationFrame(layout);
+            } else {
+                lockSheldHeight(false);
+                if (infoDlg.open) infoDlg.close();
+                if (dirDlg.open) dirDlg.close();
+                document.body.classList.remove('sf-top-open', 'sf-bot-open', 'sf-kb-open');
+                document.getElementById('form_sheld')?.style.removeProperty('bottom');
+                header.remove();
+                footer.remove();
+                unwrapAll();
+                syncStatusBarColor(false);
+            }
+            syncSettingsUI();
+            positionFab();
+        }
+
+        /* ---- 外观、日夜面板与自适应色调控制 ---- */
+        function applyAppearance() {
+            const s = document.body.style;
+            const pal = getActivePalette();
+            s.setProperty('--sf-paper', settings.paper);
+            s.setProperty('--sf-ink', settings.ink);
+            s.setProperty('--sf-top-bg', pal.top);
+            s.setProperty('--sf-bot-bg', pal.bot);
+            s.setProperty('--sf-curl-bg', pal.mid);
+            s.setProperty('--sf-top-ink', pal.topInk);
+            s.setProperty('--sf-bot-ink', pal.botInk);
+            s.setProperty('--sf-font-size', settings.fontSize + 'px');
+            s.setProperty('--sf-line-height', String(settings.lineHeight));
+            s.setProperty('--sf-para-gap', settings.paraGap + 'em');
+            s.setProperty('--sf-side-space', settings.sideSpace + 'px');
+            s.setProperty('--sf-top-space', settings.topSpace + 'px');
+            s.setProperty('--sf-bottom-space', settings.bottomSpace + 'px');
+            s.setProperty('--sf-text-align', settings.textAlign);
+
+            [setDlg, infoDlg, dirDlg].forEach(d => d.setAttribute('data-ui-theme', settings.uiTheme));
+
+            const selBg = backgrounds.find(b => b.id === settings.backgroundId);
+            if (selBg && settings.backgroundEnabled) s.setProperty('--sf-bg-img', `url("${selBg.url}")`);
+            else s.removeProperty('--sf-bg-img');
+
+            fab.hidden = !!settings.hideFloat;
+            if (enabled) syncStatusBarColor(true);
+            syncSettingsUI();
+            if (enabled) layout();
+        }
+
+        function syncSettingsUI() {
+            const pill = setDlg.querySelector('[data-act="toggle-mode"]');
+            pill.textContent = enabled ? '退出阅读' : '进入阅读';
+            pill.classList.toggle('is-exit', enabled);
+
+            const uiBtn = setDlg.querySelector('[data-act="toggle-ui-theme"]');
+            uiBtn.innerHTML = settings.uiTheme === 'dark' ? ICONS.moon : ICONS.sun;
+            uiBtn.title = settings.uiTheme === 'dark' ? '当前夜间面板，点击切换日间' : '当前日间面板，点击切换夜间';
+
+            setDlg.querySelector('[name="paper"]').value = settings.paper;
+            setDlg.querySelector('[name="ink"]').value = settings.ink;
+            setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
+            setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
+            setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
+            setDlg.querySelector('[data-out="sideSpace"]').textContent = settings.sideSpace + 'px';
+            setDlg.querySelector('[data-out="topSpace"]').textContent = settings.topSpace + 'px';
+            setDlg.querySelector('[data-out="bottomSpace"]').textContent = settings.bottomSpace + 'px';
+            setDlg.querySelector('[data-out="paraGap"]').textContent = settings.paraGap.toFixed(2) + 'em';
+
+            ['sideSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
+                setDlg.querySelector(`[name="${k}"]`).value = String(settings[k]);
+            });
+            setDlg.querySelectorAll('[data-theme]').forEach(btn => {
+                const t = THEMES[Number(btn.dataset.theme)];
+                btn.setAttribute('aria-pressed', String(!settings.backgroundEnabled && t.paper === settings.paper && t.ink === settings.ink));
+            });
+            setDlg.querySelectorAll('[data-align]').forEach(btn => {
+                btn.setAttribute('aria-pressed', String(btn.dataset.align === settings.textAlign));
+            });
+            setDlg.querySelectorAll('[data-flip]').forEach(btn => {
+                btn.setAttribute('aria-pressed', String(btn.dataset.flip === settings.flipMode));
+            });
+        }
+
+        function renderBgGrid() {
+            const grid = setDlg.querySelector('#sf-bg-grid');
+            setDlg.querySelector('#sf-bg-cnt').textContent = String(backgrounds.length);
+            grid.replaceChildren();
+
+            backgrounds.forEach(item => {
+                const tile = document.createElement('div');
+                tile.className = 'sf-bg-tile';
+                tile.setAttribute('role', 'button');
+                tile.style.backgroundImage = `url("${item.url}")`;
+                tile.setAttribute('aria-pressed', String(settings.backgroundEnabled && settings.backgroundId === item.id));
+                tile.addEventListener('click', () => {
+                    settings.backgroundId = item.id;
+                    settings.backgroundEnabled = true;
+                    saveSettings(); applyAppearance(); renderBgGrid();
+                });
+
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'sf-bg-del';
+                del.textContent = '×';
+                del.addEventListener('click', async e => {
+                    e.stopPropagation();
+                    if (bgBusy) return;
+                    bgBusy = true;
+                    try {
+                        const remain = backgrounds.filter(b => b !== item);
+                        await dbPut('backgrounds', remain.map(({ id, name, blob }) => ({ id, name, blob })));
+                        URL.revokeObjectURL(item.url);
+                        backgrounds = remain;
+                        if (settings.backgroundId === item.id) {
+                            settings.backgroundId = remain[0]?.id || null;
+                            settings.backgroundEnabled = false;
+                        }
+                        saveSettings(); applyAppearance(); renderBgGrid();
+                    } finally { bgBusy = false; }
+                });
+                tile.append(del);
+                grid.append(tile);
+            });
+
+            if (backgrounds.length < MAX_BG) {
+                const add = document.createElement('button');
+                add.type = 'button';
+                add.className = 'sf-bg-add';
+                add.disabled = bgBusy;
+                add.innerHTML = '<span style="font-size:20px;line-height:1;">+</span><span>导入图片</span>';
+                add.addEventListener('click', () => setDlg.querySelector('[name="bgFile"]').click());
+                grid.append(add);
+            }
+        }
+
+        function openSettings() {
+            if (!setDlg.isConnected) document.body.appendChild(setDlg);
+            syncSettingsUI();
+            renderBgGrid();
+            updateMusicUI();
+            try {
+                if (!setDlg.open) setDlg.showModal();
+            } catch {
+                try { setDlg.show(); } catch {}
+            }
+        }
+
+        setDlg.addEventListener('click', e => {
+            const tabBtn = e.target.closest('.sf-tab');
+            if (tabBtn) {
+                const k = tabBtn.dataset.tab;
+                setDlg.querySelectorAll('.sf-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+                setDlg.querySelectorAll('.sf-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === k));
+                if (k === 'music') updateMusicUI();
+                return;
+            }
+            const themeBtn = e.target.closest('[data-theme]');
+            if (themeBtn) {
+                const t = THEMES[Number(themeBtn.dataset.theme)];
+                settings.paper = t.paper; settings.ink = t.ink; settings.backgroundEnabled = false;
+                saveSettings(); applyAppearance(); renderBgGrid();
+                return;
+            }
+            const stepBtn = e.target.closest('[data-step]');
+            if (stepBtn) {
+                const k = stepBtn.dataset.step, d = Number(stepBtn.dataset.delta);
+                if (k === 'fontSize') settings.fontSize = Math.min(32, Math.max(12, settings.fontSize + d));
+                else if (k === 'lineHeight') settings.lineHeight = Math.min(2.6, Math.max(1.3, +(settings.lineHeight + d).toFixed(1)));
+                saveSettings(); applyAppearance();
+                return;
+            }
+            const alignBtn = e.target.closest('[data-align]');
+            if (alignBtn) {
+                settings.textAlign = alignBtn.dataset.align;
+                saveSettings(); applyAppearance();
+                return;
+            }
+            const flipBtn = e.target.closest('[data-flip]');
+            if (flipBtn) { settings.flipMode = flipBtn.dataset.flip; saveSettings(); applyAppearance(); return; }
+
+            const act = e.target.closest('[data-act]')?.dataset.act;
+            if (act === 'close') setDlg.close();
+            else if (act === 'toggle-mode') { setDlg.close(); setEnabled(!enabled); }
+            else if (act === 'toggle-ui-theme') {
+                settings.uiTheme = settings.uiTheme === 'dark' ? 'light' : 'dark';
+                saveSettings(); applyAppearance();
+                showToast(settings.uiTheme === 'dark' ? '已切换夜间面板' : '已切换日间面板');
+            }
+            else if (act === 'open-dir') { setDlg.close(); openDirectory(); }
+            else if (act === 'reset-typo') {
+                ['fontSize', 'lineHeight', 'paraGap', 'sideSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
+                saveSettings(); applyAppearance(); showToast('已恢复默认排版');
+            }
+        });
+
+        ['paper', 'ink'].forEach(k => {
+            setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
+                settings[k] = e.target.value; saveSettings(); applyAppearance();
+            });
+        });
+        ['sideSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
+            setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
+                settings[k] = Number(e.target.value); saveSettings(); applyAppearance();
+            });
+        });
+        setDlg.querySelector('[name="hideFloat"]').addEventListener('change', e => {
+            settings.hideFloat = e.target.checked; saveSettings(); applyAppearance();
+        });
+        setDlg.querySelector('[name="bgFile"]').addEventListener('change', async e => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file || bgBusy) return;
+            if (backgrounds.length >= MAX_BG) return showToast('最多保存 6 张背景图片');
+            if (file.size > 15 * 1024 * 1024) return showToast('请选择 15MB 以内的图片');
+            bgBusy = true; renderBgGrid();
+            try {
+                const id = crypto?.randomUUID?.() || String(Date.now());
+                const item = await prepareImage({ id, name: file.name, blob: file });
+                const next = [...backgrounds, item];
+                await dbPut('backgrounds', next.map(({ id: i, name: n, blob: b }) => ({ id: i, name: n, blob: b })));
+                backgrounds = next;
+                settings.backgroundId = item.id;
+                settings.backgroundEnabled = true;
+                saveSettings(); applyAppearance();
+            } catch (err) {
+                showToast(err.message || '图片导入失败');
+            } finally {
+                bgBusy = false; renderBgGrid();
+            }
+        });
+
+        /* ---- 右上角 ··· 消息信息与思维链抽屉 ---- */
+        function refreshInfo() {
+            if (!infoDlg.open || !enabled || !infoMessage?.isConnected) { try { infoDlg.close(); } catch {} return; }
+            const mesId = Number(infoMessage.getAttribute('mesid'));
+            const msg = window.SillyTavern?.getContext?.()?.chat?.[mesId];
+
+            let tStr = infoMessage.querySelector('.mes_timer')?.textContent?.trim();
+            if (!tStr && msg?.gen_started && msg?.gen_finished) {
+                const ms = new Date(msg.gen_finished) - new Date(msg.gen_started);
+                if (Number.isFinite(ms) && ms >= 0) tStr = `${(ms / 1000).toFixed(1)}s`;
+            }
+            infoDlg.querySelector('[data-timer]').textContent = tStr || '暂无';
+
+            const tok = infoMessage.querySelector('.tokenCounterDisplay')?.textContent?.trim()
+                || (msg?.extra?.token_count != null ? String(msg.extra.token_count) : '');
+            infoDlg.querySelector('[data-tokens]').textContent = tok || '暂无';
+
+            const swIdx = msg?.swipe_id ?? 0;
+            const swTot = Math.max(1, msg?.swipes?.length || 1);
+            infoDlg.querySelector('[data-swipe]').textContent = `${swIdx + 1} / ${swTot}`;
+
+            const thinking = infoMessage.dataset.reasoningState === 'thinking';
+            infoDlg.querySelector('[data-state]').textContent = thinking ? '思考中…' : '';
+
+            const reasoning = infoMessage.querySelector('.mes_reasoning')?.textContent?.trim() || msg?.extra?.reasoning || '';
+            const box = infoDlg.querySelector('.sf-reasoning-box');
+            const follow = box.scrollHeight - box.clientHeight - box.scrollTop < 32;
+            const txt = String(reasoning || (thinking ? '等待思维链输出…' : '此楼层暂无思维链内容。'));
+            if (box.textContent !== txt) box.textContent = txt;
+            if (follow) box.scrollTop = box.scrollHeight;
+
+            infoDlg.querySelector('[data-sw="left"]').disabled = !infoMessage.querySelector('.swipe_left') || swIdx <= 0;
+            infoDlg.querySelector('[data-sw="right"]').disabled = !infoMessage.querySelector('.swipe_right');
+        }
+
+        infoBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            if (!active) return;
+            cancelTurn();
+            infoMessage = active;
+            if (!infoDlg.open) infoDlg.showModal();
+            infoDlg.querySelector('.sf-reasoning-box').scrollTop = 0;
+            refreshInfo();
+            clearInterval(infoTimer);
+            infoTimer = setInterval(refreshInfo, 250);
+        });
+        infoDlg.querySelector('[data-close]').addEventListener('click', () => infoDlg.close());
+        infoDlg.addEventListener('close', () => { clearInterval(infoTimer); infoTimer = null; infoMessage = null; });
+        infoDlg.addEventListener('click', e => {
+            const sw = e.target.closest('[data-sw]');
+            if (sw && infoMessage) {
+                const native = infoMessage.querySelector('.swipe_' + sw.dataset.sw);
+                if (native) { infoDlg.close(); cancelTurn(); page = 0; native.click(); schedule(); }
+                return;
+            }
+            if (e.target.closest('[data-open-dir]')) { infoDlg.close(); openDirectory(); return; }
+            if (e.target.closest('[data-open-set]')) { infoDlg.close(); openSettings(); }
+        });
+
+        /* ---- 目录抽屉 ---- */
+        function updateLoadBtn() {
+            const native = chat.querySelector('#show_more_messages');
+            const btn = dirDlg.querySelector('[data-load-earlier]');
+            btn.disabled = loadingEarlier || !native || native.matches(':disabled,[aria-disabled="true"],.disabled');
+            btn.textContent = loadingEarlier ? '正在加载…' : native ? '加载更早的消息' : '已全部加载';
+        }
+        function renderDirectory() {
+            const list = messages();
+            dirDlg.querySelector('[data-dir-total]').textContent = `共 ${totalChaptersCount(list)} 章`;
+            const box = dirDlg.querySelector('.sf-dir-list');
+            box.replaceChildren(...list.map(mes => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'sf-dir-item';
+                const st = document.createElement('strong');
+                st.textContent = `${mes.getAttribute('mesid')} · ${mes.getAttribute('ch_name') || mes.querySelector('.name_text')?.textContent || '消息'}`;
+                const sp = document.createElement('span');
+                sp.textContent = (getMesText(mes)?.textContent || '暂无正文').replace(/\s+/g, ' ').trim().slice(0, 68);
+                btn.append(st, sp);
+                if (mes === active && enabled) btn.setAttribute('aria-current', 'page');
+                btn.addEventListener('click', () => {
+                    dirDlg.close();
+                    if (!mes.isConnected) return;
+                    if (!enabled) setEnabled(true);
+                    closeBars();
+                    selectMessage(mes, false);
+                });
+                return btn;
+            }));
+            dirSig = list.map(m => m.getAttribute('mesid')).join(',');
+            updateLoadBtn();
+        }
+        function openDirectory() {
+            cancelTurn();
+            renderDirectory();
+            if (!dirDlg.open) dirDlg.showModal();
+            dirDlg.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+        }
+        dirDlg.querySelector('[data-close]').addEventListener('click', () => dirDlg.close());
+        dirDlg.querySelector('[data-load-earlier]').addEventListener('click', () => {
+            const native = chat.querySelector('#show_more_messages');
+            if (loadingEarlier || !native) return;
+            loadingEarlier = true; updateLoadBtn();
+            native.click();
+            setTimeout(() => { loadingEarlier = false; renderDirectory(); schedule(); }, 1000);
+        });
+
+        /* ---- 悬浮球拖拽 & 高灵敏点击 ---- */
+        function positionFab() {
+            const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
+            const minX = 8, maxX = Math.max(minX, vw - 56);
+            const minY = 56, maxY = Math.max(minY, vh - 80);
+            const x = Number.isFinite(settings.floatX) ? Math.max(0, Math.min(1, settings.floatX)) : 1;
+            const y = Number.isFinite(settings.floatY) ? Math.max(0, Math.min(1, settings.floatY)) : 0.56;
+            fab.style.setProperty('left', Math.round(minX + (maxX - minX) * x) + 'px', 'important');
+            fab.style.setProperty('top', Math.round(minY + (maxY - minY) * y) + 'px', 'important');
+        }
+        (() => {
+            let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, down = false, dragEndAt = 0;
+
+            fab.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+            fab.addEventListener('pointerdown', e => {
+                if (!e.isPrimary) return;
+                e.stopPropagation();
+                down = true; moved = false;
+                sx = e.clientX; sy = e.clientY;
+                const r = fab.getBoundingClientRect();
+                ox = r.left; oy = r.top;
+            });
+            fab.addEventListener('pointermove', e => {
+                if (!down || !e.isPrimary) return;
+                e.stopPropagation();
+                const dx = e.clientX - sx, dy = e.clientY - sy;
+                if (!moved && Math.hypot(dx, dy) > 14) {
+                    moved = true;
+                    try { fab.setPointerCapture(e.pointerId); } catch {}
+                }
+                if (moved) {
+                    const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
+                    const minX = 8, maxX = Math.max(minX, vw - 56);
+                    const minY = 56, maxY = Math.max(minY, vh - 80);
+                    const nx = Math.max(minX, Math.min(maxX, ox + dx));
+                    const ny = Math.max(minY, Math.min(maxY, oy + dy));
+                    settings.floatX = (nx - minX) / Math.max(1, maxX - minX);
+                    settings.floatY = (ny - minY) / Math.max(1, maxY - minY);
+                    fab.style.setProperty('left', Math.round(nx) + 'px', 'important');
+                    fab.style.setProperty('top', Math.round(ny) + 'px', 'important');
+                }
+            });
+            const finishFab = e => {
+                if (!down) return;
+                down = false;
+                if (moved) {
+                    dragEndAt = Date.now();
+                    try { fab.releasePointerCapture(e.pointerId); } catch {}
+                    saveSettings();
+                }
+            };
+            fab.addEventListener('pointerup', finishFab);
+            fab.addEventListener('pointercancel', finishFab);
+            fab.addEventListener('click', e => {
+                e.stopPropagation();
+                if (Date.now() - dragEndAt < 280) return;
+                if (!enabled) setEnabled(true);
+                else {
+                    if (isTopOpen() || isBotOpen()) closeBars();
+                    openSettings();
+                }
+            });
+        })();
+
+        const extBox = document.createElement('div');
+        extBox.id = 'sf-ext-container';
+        const extBtn = document.createElement('button');
+        extBtn.id = 'sf-ext-btn';
+        extBtn.type = 'button';
+        extBtn.className = 'menu_button';
+        extBtn.innerHTML = '<span class="fa-solid fa-book-open"></span><span>小说阅读器（打开设置）</span>';
+        extBtn.addEventListener('click', openSettings);
+        extBox.appendChild(extBtn);
+
+        const wandEntry = document.createElement('div');
+        wandEntry.id = 'sf-wand-entry';
+        wandEntry.className = 'list-group-item flex-container flexGap5';
+        wandEntry.innerHTML = '<div class="fa-solid fa-book-open extensionsMenuExtensionButton"></div><span>小说阅读器设置</span>';
+        wandEntry.addEventListener('click', openSettings);
+
+        const mountEntries = () => {
+            const extSettings = document.querySelector('#extensions_settings');
+            if (extSettings && !extBox.isConnected) extSettings.appendChild(extBox);
+            const menu = document.querySelector('#extensionsMenu');
+            if (menu && !wandEntry.isConnected) menu.appendChild(wandEntry);
+        };
+        mountEntries();
+        new MutationObserver(mountEntries).observe(document.body, { childList: true, subtree: true });
+
+        /* ---- 触摸拖拽与点击分区 ---- */
+        const INTERACTIVE = 'a,button,input,textarea,select,summary,label,video,audio,iframe,[role="button"],[onclick],[contenteditable="true"]';
+        let drag = null, suppressTapUntil = 0;
+
+        chat.addEventListener('touchstart', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
+        chat.addEventListener('touchend', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
+        chat.addEventListener('touchmove', e => {
+            if (!enabled) return;
+            e.stopPropagation();
+            if (drag?.dir && e.cancelable) e.preventDefault();
+        }, { passive: false });
+
+        chat.addEventListener('pointerdown', e => {
+            if (!enabled || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+            if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 420) return;
+            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-header')) return;
+            const rect = chat.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            drag = {
+                id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX,
+                lastTime: performance.now(), velocity: 0,
+                width: Math.max(200, rect.width * 0.82), val: 0, dir: 0,
+                noAnim: settings.flipMode === 'none'
+            };
+        });
+
+        chat.addEventListener('pointermove', e => {
+            if (!drag || drag.id !== e.pointerId) return;
+            const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+            if (!drag.dir) {
+                if (Math.abs(dy) > Math.abs(dx) * 1.8 && Math.abs(dy) > 22) { drag = null; return; }
+                if (Math.abs(dx) < 10) return;
+                drag.dir = dx < 0 ? 1 : -1;
+                window.getSelection?.()?.removeAllRanges();
+                if (!drag.noAnim) {
+                    if (!turn(drag.dir, true) || !turning?.dragTo) { drag = null; return; }
+                }
+                try { chat.setPointerCapture(e.pointerId); } catch {}
+            }
+            const now = performance.now(), dt = now - drag.lastTime;
+            if (dt > 4) {
+                drag.velocity = -(e.clientX - drag.lastX) * drag.dir / dt;
+                drag.lastX = e.clientX; drag.lastTime = now;
+            }
+            drag.val = Math.max(0, Math.min(1, -dx * drag.dir / drag.width));
+            turning?.dragTo?.(drag.val);
+            if (e.cancelable) e.preventDefault();
+        });
+
+        function endDrag(e) {
+            if (!drag || drag.id !== e.pointerId) return;
+            if (drag.dir) {
+                suppressTapUntil = performance.now() + 90;
+                const flick = performance.now() - drag.lastTime < 90 && drag.velocity >= 0.3 && drag.val >= 0.04;
+                const commit = e.type === 'pointerup' && (drag.val >= 0.18 || flick);
+                if (drag.noAnim) { if (commit) turn(drag.dir, false); }
+                else turning?.finish?.(drag.val, commit);
+            }
+            drag = null;
+        }
+        chat.addEventListener('pointerup', endDrag);
+        chat.addEventListener('pointercancel', endDrag);
+
+        chat.addEventListener('click', e => {
+            if (!enabled || performance.now() < suppressTapUntil || e.target.closest('#sf-header')) return;
+            if (e.target.closest(INTERACTIVE) || window.getSelection?.()?.toString()) {
+                if (e.target.closest('summary, details')) setTimeout(() => enabled && layout(), 50);
+                return;
+            }
+            if (isTopOpen() || isBotOpen()) { closeBars(); return; }
+            if (Date.now() - lastBarCloseTime < 420) return;
+
+            const rect = chat.getBoundingClientRect();
+            const py = e.clientY - rect.top;
+            const rx = (e.clientX - rect.left) / rect.width;
+            if (py <= 50) setTopBar(true);
+            else if (py >= rect.height - 74) setBotBar(true);
+            else if (rx < 0.32) turn(-1);
+            else if (rx > 0.68) turn(1);
+            else openSettings();
+        });
+
+        document.addEventListener('click', e => {
+            if (!enabled) return;
+            if (e.target?.closest?.('#send_but')) {
+                const ta = document.getElementById('send_textarea');
+                if (ta && ta.value.trim()) {
+                    setBotBar(false);
+                    setTimeout(() => {
+                        const list = messages();
+                        if (list.length) selectMessage(list[list.length - 1], false);
+                    }, 150);
+                }
+            }
+        }, true);
+
+        document.addEventListener('keydown', e => {
+            if (!enabled || document.querySelector('dialog.sf-sheet[open]')) return;
+            if (e.target.closest('input,textarea,select,[contenteditable="true"],dialog,.popup') || e.ctrlKey || e.altKey || e.metaKey) return;
+            if (e.key === 'Escape') {
+                if (isTopOpen() || isBotOpen()) closeBars();
+                else setEnabled(false);
+                return;
+            }
+            if (isTopOpen() || isBotOpen() || hasOpenDrawer()) return;
+            if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); turn(-1); }
+            else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); turn(1); }
+        });
+
+        /* ---- 监听 DOM 与酒馆事件 ---- */
+        new MutationObserver(() => {
+            if (dirDlg.open) {
+                const sig = messages().map(m => m.getAttribute('mesid')).join(',');
+                if (sig !== dirSig) renderDirectory();
+                else updateLoadBtn();
+            }
+            if (enabled && !document.body.classList.contains('sf-kb-open')) schedule();
+        }).observe(chat, { childList: true, subtree: true, characterData: true });
+
+        window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
+        window.visualViewport?.addEventListener('resize', () => { positionFab(); schedVP(); }, { passive: true });
+        window.visualViewport?.addEventListener('scroll', () => { positionFab(); schedVP(); }, { passive: true });
+
+        const ctx = window.SillyTavern?.getContext?.();
+        const es = ctx?.eventSource, et = ctx?.eventTypes;
+        if (es && et) {
+            if (et.CHAT_CHANGED) es.on(et.CHAT_CHANGED, () => {
+                if (infoDlg.open) infoDlg.close();
+                if (dirDlg.open) dirDlg.close();
+                cancelTurn();
+                active?.classList.remove('sf-active');
+                active = null; page = 0;
+                activeIndex = Math.max(0, messages().length - 1);
+                if (enabled) schedule();
+            });
+            if (et.MESSAGE_SWIPED) es.on(et.MESSAGE_SWIPED, id => {
+                if (enabled && active && Number(active.getAttribute('mesid')) === Number(id)) {
+                    cancelTurn(); page = 0; schedule();
+                }
+            });
+            ['MESSAGE_UPDATED', 'MESSAGE_RECEIVED', 'GENERATION_ENDED'].forEach(ev => {
+                if (et[ev]) es.on(et[ev], () => { if (enabled) schedule(); });
+            });
+        }
+
+        applyAppearance();
+        positionFab();
+        renderBgGrid();
+        updateMusicUI();
+
+        dbGet('backgrounds').then(async saved => {
+            if (!Array.isArray(saved) || !saved.length) return;
+            for (const item of saved.slice(0, MAX_BG)) {
+                try { backgrounds.push(await prepareImage(item)); } catch {}
+            }
+            applyAppearance();
+            renderBgGrid();
+        }).catch(() => {});
+    };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
+    else boot();
+})();
