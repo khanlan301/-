@@ -71,6 +71,7 @@
             ['cover', '覆盖'],
             ['slide', '平移'],
             ['vertical', '上下'],
+            ['scroll', '自由滚动'],
             ['none', '无动画']
         ];
 
@@ -82,7 +83,7 @@
 
         const settings = Object.assign({}, DEFAULTS);
         try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch {}
-        if (!['curl', 'cover', 'slide', 'vertical', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
+        if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
 
@@ -254,8 +255,17 @@
         const footer = document.createElement('div');
         footer.id = 'sf-footer';
         const footLeft = document.createElement('span');
+        const scrollNav = document.createElement('span');
+        scrollNav.id = 'sf-scroll-nav';
+        const scrollPrevBtn = document.createElement('button');
+        scrollPrevBtn.type = 'button';
+        scrollPrevBtn.textContent = '‹ 上一章';
+        const scrollNextBtn = document.createElement('button');
+        scrollNextBtn.type = 'button';
+        scrollNextBtn.textContent = '下一章 ›';
+        scrollNav.append(scrollPrevBtn, scrollNextBtn);
         const footRight = document.createElement('span');
-        footer.append(footLeft, footRight);
+        footer.append(footLeft, scrollNav, footRight);
 
         const fab = document.createElement('button');
         fab.id = 'sf-fab';
@@ -1300,10 +1310,21 @@
             const floor = active.getAttribute('mesid') || '0';
             heading.textContent = `${floor} ${cardName}`.trim();
 
-            const tp = totalPagesOf(active);
             const len = (getMesText(active)?.innerText || '').replace(/\s+/g, '').length;
             footLeft.textContent = len ? `${len.toLocaleString()} 字` : '';
-            footRight.textContent = `${page + 1} / ${tp}`;
+            if (settings.flipMode === 'scroll') {
+                const v = getViewport(active);
+                const maxScroll = v ? Math.max(0, v.scrollHeight - v.clientHeight) : 0;
+                const pct = maxScroll > 2 ? Math.min(100, Math.max(0, Math.round((v.scrollTop / maxScroll) * 100))) : 100;
+                footRight.textContent = `${pct}%`;
+                const list = messages();
+                const idx = list.indexOf(active);
+                scrollPrevBtn.disabled = idx <= 0;
+                scrollNextBtn.disabled = idx < 0 || idx >= list.length - 1;
+            } else {
+                const tp = totalPagesOf(active);
+                footRight.textContent = `${page + 1} / ${tp}`;
+            }
         }
 
         function wrapMessage(mes) {
@@ -1312,6 +1333,11 @@
             if (!text.parentElement.classList.contains('sf-viewport')) {
                 const vp = document.createElement('div');
                 vp.className = 'sf-viewport';
+                let scRaf = 0;
+                vp.addEventListener('scroll', () => {
+                    if (!enabled || settings.flipMode !== 'scroll' || scRaf) return;
+                    scRaf = requestAnimationFrame(() => { scRaf = 0; updateHeaderFooter(); });
+                }, { passive: true });
                 text.before(vp);
                 vp.appendChild(text);
             }
@@ -1334,10 +1360,14 @@
             const colW = getExactColWidth();
             if (v && text && colW > 0) {
                 v.style.setProperty('--sf-vp-w', `${colW}px`);
-                text.style.setProperty('--sf-col-w', `${colW}px`);
-                const tp = totalPagesOf();
-                page = Math.max(0, Math.min(page, tp - 1));
-                v.scrollLeft = page * (colW + 40);
+                if (settings.flipMode === 'scroll') {
+                    v.scrollLeft = 0;
+                } else {
+                    text.style.setProperty('--sf-col-w', `${colW}px`);
+                    const tp = totalPagesOf();
+                    page = Math.max(0, Math.min(page, tp - 1));
+                    v.scrollLeft = page * (colW + 40);
+                }
             }
             const list = messages();
             const i = list.indexOf(active);
@@ -1366,7 +1396,10 @@
             if (active) {
                 wrapMessage(active);
                 active.classList.add('sf-active');
-                if (goLast) {
+                if (settings.flipMode === 'scroll') {
+                    const v = getViewport(active);
+                    if (v && changed) v.scrollTop = goLast ? v.scrollHeight : 0;
+                } else if (goLast) {
                     layout();
                     page = Math.max(0, totalPagesOf(active) - 1);
                 }
@@ -1441,16 +1474,28 @@
             clearFollowNewMessage();
 
             const list = messages();
+            const curIdx = list.indexOf(active);
+            const mode = settings.flipMode;
+
+            // 自由滚动模式下，切章直接跳转到上一章 / 下一章
+            if (mode === 'scroll') {
+                const target = list[curIdx + dir];
+                if (!target) {
+                    if (!interactive) showToast(dir > 0 ? '已是最新一章' : '已是已加载的第一章');
+                    return false;
+                }
+                selectMessage(target, false);
+                return true;
+            }
+
             const tp = totalPagesOf();
             const sameCh = page + dir >= 0 && page + dir < tp;
-            const curIdx = list.indexOf(active);
             if (!sameCh && !list[curIdx + dir]) {
                 if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
                 return false;
             }
 
             const original = { active, page };
-            const mode = settings.flipMode;
             const noAnim = mode === 'none';
             const before = !noAnim ? snapshot() : null;
 
@@ -1460,30 +1505,44 @@
             if (noAnim || !before) { before?.layer.remove(); return true; }
 
             let paint, snap = before;
-            if (mode !== 'curl') {
-                const after = snapshot();
-                if (!after) { before.layer.remove(); return true; }
-                const vertical = mode === 'vertical';
-                const dist = vertical ? after.layer.clientHeight : after.layer.clientWidth;
-                const mv = a => vertical ? `translate3d(0,${a.toFixed(2)}px,0)` : `translate3d(${a.toFixed(2)}px,0,0)`;
-                if (mode === 'cover') {
-                    if (dir > 0) {
-                        after.layer.replaceChildren(after.leaf, before.leaf);
-                        before.leaf.classList.add('sf-cover-leaf');
-                        paint = e => { before.leaf.style.transform = mv(-Math.max(0, Math.min(1, e)) * dist); };
-                    } else {
-                        after.layer.replaceChildren(before.leaf, after.leaf);
-                        after.leaf.classList.add('sf-cover-leaf');
-                        paint = e => { after.leaf.style.transform = mv((Math.max(0, Math.min(1, e)) - 1) * dist); };
-                    }
-                } else {
-                    after.layer.replaceChildren(before.leaf, after.leaf);
+            if (mode === 'vertical') {
+                // 单层快照优化：直接将当前页快照向上/下滑走，露出底层已切换好的目标页，减少 50% DOM 克隆卡顿
+                const dist = before.layer.clientHeight || window.innerHeight;
+                before.leaf.classList.add('sf-vert-leaf');
+                paint = e => {
+                    const c = Math.max(0, Math.min(1, e));
+                    before.leaf.style.transform = `translate3d(0,${(-dir * c * dist).toFixed(2)}px,0)`;
+                };
+            } else if (mode === 'cover') {
+                const dist = before.layer.clientWidth || window.innerWidth;
+                if (dir > 0) {
+                    before.leaf.classList.add('sf-cover-leaf');
                     paint = e => {
                         const c = Math.max(0, Math.min(1, e));
-                        before.leaf.style.transform = mv(-dir * c * dist);
-                        after.leaf.style.transform = mv(dir * (1 - c) * dist);
+                        before.leaf.style.transform = `translate3d(${(-c * dist).toFixed(2)}px,0,0)`;
                     };
+                } else {
+                    const after = snapshot();
+                    if (!after) { before.layer.remove(); return true; }
+                    after.layer.replaceChildren(before.leaf, after.leaf);
+                    after.leaf.classList.add('sf-cover-leaf');
+                    paint = e => {
+                        const c = Math.max(0, Math.min(1, e));
+                        after.leaf.style.transform = `translate3d(${((c - 1) * dist).toFixed(2)}px,0,0)`;
+                    };
+                    before.layer.remove();
+                    snap = after;
                 }
+            } else if (mode === 'slide') {
+                const after = snapshot();
+                if (!after) { before.layer.remove(); return true; }
+                const dist = after.layer.clientWidth || window.innerWidth;
+                after.layer.replaceChildren(before.leaf, after.leaf);
+                paint = e => {
+                    const c = Math.max(0, Math.min(1, e));
+                    before.leaf.style.transform = `translate3d(${(-dir * c * dist).toFixed(2)}px,0,0)`;
+                    after.leaf.style.transform = `translate3d(${(dir * (1 - c) * dist).toFixed(2)}px,0,0)`;
+                };
                 before.layer.remove();
                 snap = after;
             } else {
@@ -1653,6 +1712,7 @@
             s.setProperty('--sf-bottom-space', settings.bottomSpace + 'px');
             s.setProperty('--sf-text-align', settings.textAlign);
 
+            document.body.classList.toggle('sf-scroll-mode', settings.flipMode === 'scroll');
             [setDlg, infoDlg, dirDlg].forEach(d => d.setAttribute('data-ui-theme', settings.uiTheme));
 
             const selBg = backgrounds.find(b => b.id === settings.backgroundId);
@@ -2047,24 +2107,32 @@
         const INTERACTIVE = 'a,button,input,textarea,select,summary,label,video,audio,iframe,[role="button"],[onclick],[contenteditable="true"]';
         let drag = null, suppressTapUntil = 0;
 
+        scrollPrevBtn.addEventListener('click', e => { e.stopPropagation(); turn(-1); });
+        scrollNextBtn.addEventListener('click', e => { e.stopPropagation(); turn(1); });
+
         chat.addEventListener('touchstart', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
         chat.addEventListener('touchend', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
         chat.addEventListener('touchmove', e => {
             if (!enabled) return;
             e.stopPropagation();
+            if (settings.flipMode === 'scroll') return;
             if (drag?.dir && e.cancelable) e.preventDefault();
         }, { passive: false });
 
         chat.addEventListener('pointerdown', e => {
             if (!enabled || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+            if (settings.flipMode === 'scroll') return;
             if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 420) return;
-            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-header')) return;
+            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-header') || e.target.closest('#sf-footer')) return;
             const rect = chat.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
+            const vertical = settings.flipMode === 'vertical';
             drag = {
-                id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX,
+                id: e.pointerId, x: e.clientX, y: e.clientY,
+                lastPos: vertical ? e.clientY : e.clientX,
                 lastTime: performance.now(), velocity: 0,
-                width: Math.max(200, rect.width * 0.82), val: 0, dir: 0,
+                span: vertical ? Math.max(220, rect.height * 0.72) : Math.max(200, rect.width * 0.82),
+                vertical, val: 0, dir: 0,
                 noAnim: settings.flipMode === 'none'
             };
         });
@@ -2072,22 +2140,25 @@
         chat.addEventListener('pointermove', e => {
             if (!drag || drag.id !== e.pointerId) return;
             const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+            const primary = drag.vertical ? dy : dx;
+            const cross = drag.vertical ? dx : dy;
             if (!drag.dir) {
-                if (Math.abs(dy) > Math.abs(dx) * 1.8 && Math.abs(dy) > 22) { drag = null; return; }
-                if (Math.abs(dx) < 10) return;
-                drag.dir = dx < 0 ? 1 : -1;
+                if (Math.abs(cross) > Math.abs(primary) * 1.6 && Math.abs(cross) > 20) { drag = null; return; }
+                if (Math.abs(primary) < 10) return;
+                drag.dir = primary < 0 ? 1 : -1;
                 window.getSelection?.()?.removeAllRanges();
                 if (!drag.noAnim) {
                     if (!turn(drag.dir, true) || !turning?.dragTo) { drag = null; return; }
                 }
                 try { chat.setPointerCapture(e.pointerId); } catch {}
             }
+            const curPos = drag.vertical ? e.clientY : e.clientX;
             const now = performance.now(), dt = now - drag.lastTime;
             if (dt > 4) {
-                drag.velocity = -(e.clientX - drag.lastX) * drag.dir / dt;
-                drag.lastX = e.clientX; drag.lastTime = now;
+                drag.velocity = -(curPos - drag.lastPos) * drag.dir / dt;
+                drag.lastPos = curPos; drag.lastTime = now;
             }
-            drag.val = Math.max(0, Math.min(1, -dx * drag.dir / drag.width));
+            drag.val = Math.max(0, Math.min(1, -primary * drag.dir / drag.span));
             turning?.dragTo?.(drag.val);
             if (e.cancelable) e.preventDefault();
         });
@@ -2096,8 +2167,8 @@
             if (!drag || drag.id !== e.pointerId) return;
             if (drag.dir) {
                 suppressTapUntil = performance.now() + 90;
-                const flick = performance.now() - drag.lastTime < 90 && drag.velocity >= 0.3 && drag.val >= 0.04;
-                const commit = e.type === 'pointerup' && (drag.val >= 0.18 || flick);
+                const flick = performance.now() - drag.lastTime < 90 && drag.velocity >= 0.28 && drag.val >= 0.04;
+                const commit = e.type === 'pointerup' && (drag.val >= 0.16 || flick);
                 if (drag.noAnim) { if (commit) turn(drag.dir, false); }
                 else turning?.finish?.(drag.val, commit);
             }
@@ -2107,7 +2178,7 @@
         chat.addEventListener('pointercancel', endDrag);
 
         chat.addEventListener('click', e => {
-            if (!enabled || performance.now() < suppressTapUntil || e.target.closest('#sf-header')) return;
+            if (!enabled || performance.now() < suppressTapUntil || e.target.closest('#sf-header') || e.target.closest('#sf-footer')) return;
             if (e.target.closest(INTERACTIVE) || window.getSelection?.()?.toString()) {
                 if (e.target.closest('summary, details')) setTimeout(() => enabled && layout(), 50);
                 return;
@@ -2118,11 +2189,20 @@
             const rect = chat.getBoundingClientRect();
             const py = e.clientY - rect.top;
             const rx = (e.clientX - rect.left) / rect.width;
+            const ry = py / rect.height;
             if (py <= 50) setTopBar(true);
             else if (py >= rect.height - 74) setBotBar(true);
-            else if (rx < 0.32) turn(-1);
-            else if (rx > 0.68) turn(1);
-            else openSettings();
+            else if (settings.flipMode === 'scroll') {
+                if (rx >= 0.25 && rx <= 0.75 && ry >= 0.28 && ry <= 0.72) openSettings();
+            } else if (settings.flipMode === 'vertical') {
+                if (ry < 0.34) turn(-1);
+                else if (ry > 0.66) turn(1);
+                else openSettings();
+            } else {
+                if (rx < 0.32) turn(-1);
+                else if (rx > 0.68) turn(1);
+                else openSettings();
+            }
         });
 
         document.addEventListener('click', e => {
