@@ -299,12 +299,14 @@ body.sf-reading.sf-scroll-mode .sf-viewport .mes_text {
 body.sf-reading.sf-scroll-mode #sf-footer {
     pointer-events: auto !important;
 }
-#sf-scroll-nav {
-    display: none;
+#sf-scroll-nav,
+.sf-scroll-nav,
+.sf-footer-clone .sf-scroll-nav {
+    display: none !important;
     align-items: center;
     gap: 10px;
 }
-body.sf-reading.sf-scroll-mode #sf-scroll-nav {
+body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     display: inline-flex !important;
 }
 #sf-scroll-nav button {

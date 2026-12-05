@@ -257,6 +257,7 @@
         const footLeft = document.createElement('span');
         const scrollNav = document.createElement('span');
         scrollNav.id = 'sf-scroll-nav';
+        scrollNav.className = 'sf-scroll-nav';
         const scrollPrevBtn = document.createElement('button');
         scrollPrevBtn.type = 'button';
         scrollPrevBtn.textContent = '‹ 上一章';
@@ -1459,6 +1460,7 @@
 
             const fClone = footer.cloneNode(true);
             fClone.className = 'sf-footer-clone';
+            fClone.querySelector('#sf-scroll-nav, .sf-scroll-nav')?.remove();
             stripIdsAndHandlers(fClone);
 
             cloneChat.append(hClone, mClone, fClone);
