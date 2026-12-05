@@ -1332,10 +1332,23 @@
             syncBottomPos();
         }
 
+        let pendingFollowAfterId = null;
+        let pendingFollowUntil = 0;
+        const getMaxMesId = (list = messages()) => list.reduce((mx, el) => Math.max(mx, Number(el.getAttribute('mesid')) || -1), -1);
+        function armFollowNewMessage() {
+            pendingFollowAfterId = getMaxMesId();
+            pendingFollowUntil = Date.now() + 20000;
+        }
+        function clearFollowNewMessage() {
+            pendingFollowAfterId = null;
+            pendingFollowUntil = 0;
+        }
+
         function selectMessage(el, goLast = false) {
-            if (active && active !== el) active.classList.remove('sf-active');
+            const changed = active !== el;
+            if (active && changed) active.classList.remove('sf-active');
             active = el;
-            page = 0;
+            if (changed) page = 0;
             if (active) {
                 wrapMessage(active);
                 active.classList.add('sf-active');
@@ -1411,6 +1424,7 @@
         function turn(dir, interactive = false) {
             if (!enabled || turning) return false;
             if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
+            clearFollowNewMessage();
 
             const list = messages();
             const tp = totalPagesOf();
@@ -1543,6 +1557,29 @@
             if (chat.lastElementChild !== footer) chat.append(footer);
             const list = messages();
             if (!list.length) { active = null; updateHeaderFooter(); return; }
+
+            // 仅当真正出现了比发送前更新的楼层时，才切到新楼层，绝不把旧楼层重置回第 1 页
+            if (pendingFollowAfterId !== null) {
+                if (Date.now() > pendingFollowUntil) {
+                    clearFollowNewMessage();
+                } else {
+                    const newest = list[list.length - 1];
+                    const newestId = Number(newest?.getAttribute('mesid'));
+                    if (newest && Number.isFinite(newestId) && newestId > pendingFollowAfterId) {
+                        cancelTurn();
+                        selectMessage(newest, false);
+                        // 若刚插入的是用户消息，继续等待紧随其后的 AI 新楼层；若是 AI 楼层则完成跟进
+                        if (newest.getAttribute('is_user') === 'true') {
+                            pendingFollowAfterId = newestId;
+                            pendingFollowUntil = Date.now() + 30000;
+                        } else {
+                            clearFollowNewMessage();
+                        }
+                        return;
+                    }
+                }
+            }
+
             if (!active || !list.includes(active)) {
                 cancelTurn();
                 selectMessage(list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
@@ -2079,11 +2116,8 @@
             if (e.target?.closest?.('#send_but')) {
                 const ta = document.getElementById('send_textarea');
                 if (ta && ta.value.trim()) {
+                    armFollowNewMessage();
                     setBotBar(false);
-                    setTimeout(() => {
-                        const list = messages();
-                        if (list.length) selectMessage(list[list.length - 1], false);
-                    }, 150);
                 }
             }
         }, true);
@@ -2131,6 +2165,16 @@
                 if (enabled && active && Number(active.getAttribute('mesid')) === Number(id)) {
                     cancelTurn(); page = 0; schedule();
                 }
+            });
+            if (et.MESSAGE_SENT) es.on(et.MESSAGE_SENT, () => {
+                if (!enabled) return;
+                if (pendingFollowAfterId === null) {
+                    const curId = Number(active?.getAttribute('mesid'));
+                    pendingFollowAfterId = Number.isFinite(curId) ? curId : getMaxMesId() - 1;
+                    pendingFollowUntil = Date.now() + 30000;
+                }
+                setBotBar(false);
+                schedule();
             });
             ['MESSAGE_UPDATED', 'MESSAGE_RECEIVED', 'GENERATION_ENDED'].forEach(ev => {
                 if (et[ev]) es.on(et[ev], () => { if (enabled) schedule(); });
