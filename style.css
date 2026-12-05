@@ -54,6 +54,7 @@ body.sf-reading .sf-chat-clone {
     position: absolute !important;
     inset: 0 !important;
     display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: auto minmax(0, 1fr) auto !important;
     row-gap: 8px !important;
     width: 100% !important;
@@ -75,7 +76,7 @@ body.sf-reading .sf-chat-clone {
     -webkit-user-select: none !important;
 }
 
-body.sf-reading #chat > :not(.sf-active):not(#sf-header):not(#sf-footer) {
+body.sf-reading #chat > :not(.sf-active):not(.sf-preload):not(#sf-header):not(#sf-footer) {
     display: none !important;
 }
 
@@ -84,6 +85,7 @@ body.sf-reading #chat > :not(.sf-active):not(#sf-header):not(#sf-footer) {
 body.sf-reading #chat > #sf-header,
 body.sf-reading .sf-chat-clone > .sf-header-clone {
     grid-row: 1 !important;
+    grid-column: 1 !important;
     position: static !important;
     display: flex !important;
     align-items: center !important;
@@ -127,6 +129,7 @@ body.sf-reading .sf-info-btn-clone {
 body.sf-reading #chat > #sf-footer,
 body.sf-reading .sf-chat-clone > .sf-footer-clone {
     grid-row: 3 !important;
+    grid-column: 1 !important;
     position: static !important;
     align-self: end !important;
     display: flex !important;
@@ -144,10 +147,10 @@ body.sf-reading .sf-chat-clone > .sf-footer-clone {
     pointer-events: none !important;
 }
 
-/* ---- 正文楼层原地分栏 ---- */
-body.sf-reading #chat > .mes.sf-active,
-body.sf-reading .sf-chat-clone > .mes.sf-active {
+/* ---- 正文楼层零节点搬移原地分栏 + 邻章预渲染 ---- */
+body.sf-reading :is(#chat, .sf-chat-clone) > .mes:is(.sf-active, .sf-preload) {
     grid-row: 2 !important;
+    grid-column: 1 !important;
     display: block !important;
     position: relative !important;
     width: min(100%, 760px) !important;
@@ -164,51 +167,43 @@ body.sf-reading .sf-chat-clone > .mes.sf-active {
     color: var(--sf-ink, #2c343e) !important;
     transform: none !important;
     box-sizing: border-box !important;
+    z-index: 2 !important;
 }
-body.sf-reading #chat .mes.sf-active::before,
-body.sf-reading #chat .mes.sf-active::after,
-body.sf-reading #chat .mes.sf-active .mes_block::before,
-body.sf-reading #chat .mes.sf-active .mes_block::after,
-body.sf-reading .sf-chat-clone .mes.sf-active::before,
-body.sf-reading .sf-chat-clone .mes.sf-active::after {
+body.sf-reading #chat > .mes.sf-preload {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    z-index: -1 !important;
+    user-select: none !important;
+}
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload)::before,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload)::after,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block::before,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block::after {
     display: none !important;
 }
-body.sf-reading #chat .mes.sf-active > :not(.mes_block),
-body.sf-reading #chat .mes.sf-active .mes_block > :not(.sf-viewport),
-body.sf-reading .sf-chat-clone .mes.sf-active > :not(.mes_block),
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_block > :not(.sf-viewport) {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) > :not(.mes_block),
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block > :not(.mes_text) {
     display: none !important;
 }
-body.sf-reading .mes_reasoning_details,
-body.sf-reading .mes_reasoning_header,
-body.sf-reading .mes_reasoning_content {
+body.sf-reading :is(.mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content) {
     display: none !important;
 }
-body.sf-reading #chat .mes.sf-active .mes_block,
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_block {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block {
     display: block !important;
-    width: 100% !important;
+    width: var(--sf-vp-w, 100%) !important;
     height: 100% !important;
     min-width: 0 !important;
     min-height: 0 !important;
+    max-height: none !important;
     padding: 0 !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
     border: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
-    box-sizing: border-box !important;
-}
-
-body.sf-reading .sf-viewport {
-    width: var(--sf-vp-w, 100%) !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    margin: 0 auto !important;
-    padding: 0 !important;
     overflow: hidden !important;
     box-sizing: border-box !important;
 }
-body.sf-reading .sf-viewport .mes_text {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block > .mes_text {
     display: block !important;
     position: static !important;
     width: 100% !important;
@@ -234,38 +229,75 @@ body.sf-reading .sf-viewport .mes_text {
     -webkit-font-smoothing: antialiased !important;
     overflow-wrap: anywhere !important;
 }
-body.sf-reading .sf-viewport .mes_text > p {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_text > p {
     margin: 0 0 var(--sf-para-gap, 0.95em) 0 !important;
     padding-left: 2px !important;
     padding-right: 2px !important;
     text-align: var(--sf-text-align, justify) !important;
     box-sizing: border-box !important;
 }
-body.sf-reading .sf-viewport .mes_text img {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text img {
     max-width: 100% !important;
     max-height: 55dvh !important;
     object-fit: contain !important;
 }
-body.sf-reading .sf-viewport .mes_text pre {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text :is(iframe, .sf-media-snap) {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text pre {
     white-space: pre-wrap !important;
     overflow-wrap: anywhere !important;
 }
-body.sf-reading .sf-viewport .mes_text .sf-flow-break {
-    display: block !important;
-    position: static !important;
-    height: auto !important;
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text .sf-flow-break {
     max-height: none !important;
     overflow: visible !important;
     break-inside: auto !important;
+    -webkit-column-break-inside: auto !important;
+}
+/* ---- 状态栏 / 前端 iframe / 复杂折叠卡片分栏兼容保护（修复 TT/WebView 打开变空白页） ---- */
+body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text iframe {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(var(--sf-vp-h, 72dvh) - 12px) !important;
+    break-inside: avoid !important;
+    -webkit-column-break-inside: avoid !important;
+    box-sizing: border-box !important;
+}
+body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text details.sf-rich-details {
+    break-inside: avoid !important;
+    -webkit-column-break-inside: avoid !important;
+    box-sizing: border-box !important;
+}
+body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text details.sf-rich-details[open] {
+    display: block !important;
+    max-height: calc(var(--sf-vp-h, 72dvh) - 8px) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    overscroll-behavior-y: contain !important;
+    touch-action: pan-y !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text details.sf-rich-details[open]::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
 }
 
-/* ---- 整页快照翻页动画层 ---- */
+/* ---- 实况目标层 + 单快照翻页动画层（挂载于 #sheld 内，零双倍克隆） ---- */
 .sf-turn-layer {
-    position: fixed !important;
+    position: absolute !important;
+    inset: 0 !important;
     z-index: 80 !important;
     pointer-events: none !important;
     overflow: hidden !important;
     contain: strict !important;
+}
+.sf-turn-layer.is-under {
+    z-index: 2 !important;
 }
 .sf-paper-leaf.sf-vert-leaf {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
@@ -275,7 +307,7 @@ body.sf-reading .sf-viewport .mes_text .sf-flow-break {
 body.sf-reading.sf-scroll-mode #chat {
     touch-action: pan-y !important;
 }
-body.sf-reading.sf-scroll-mode .sf-viewport {
+body.sf-reading.sf-scroll-mode #chat > .mes.sf-active .mes_block {
     overflow-y: auto !important;
     overflow-x: hidden !important;
     -webkit-overflow-scrolling: touch !important;
@@ -284,12 +316,12 @@ body.sf-reading.sf-scroll-mode .sf-viewport {
     scrollbar-width: none !important;
     -ms-overflow-style: none !important;
 }
-body.sf-reading.sf-scroll-mode .sf-viewport::-webkit-scrollbar {
+body.sf-reading.sf-scroll-mode #chat > .mes.sf-active .mes_block::-webkit-scrollbar {
     display: none !important;
     width: 0 !important;
     height: 0 !important;
 }
-body.sf-reading.sf-scroll-mode .sf-viewport .mes_text {
+body.sf-reading.sf-scroll-mode #chat > .mes.sf-active .mes_block > .mes_text {
     height: auto !important;
     column-count: auto !important;
     column-width: auto !important;
