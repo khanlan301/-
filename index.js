@@ -1171,30 +1171,16 @@
             }
         }
 
-        function clearBottomInline(form) {
-            if (!form) return;
-            form.style.removeProperty('top');
-            form.style.removeProperty('bottom');
-        }
-
         function syncBottomPos() {
             const form = document.getElementById('form_sheld');
             if (!isBotOpen() || !form) return;
             const vv = window.visualViewport;
-            const viewTop = vv ? (vv.offsetTop || 0) : 0;
-            const viewHeight = vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 0);
-            const formH = form.getBoundingClientRect().height || 52;
-            const targetTop = Math.max(viewTop + 48, Math.round(viewTop + viewHeight - formH));
-
-            form.style.setProperty('bottom', 'auto', 'important');
-            form.style.setProperty('top', `${targetTop}px`, 'important');
-
-            // 实测坐标自校准：兼容不同安卓浏览器对 position:fixed 参照系（布局视口/可视视口）的差异，杜绝双倍偏移飞到顶部
-            const actual = form.getBoundingClientRect();
-            const dy = actual.top - targetTop;
-            if (Math.abs(dy) > 1) {
-                form.style.setProperty('top', `${Math.round(targetTop - dy)}px`, 'important');
+            const ih = window.innerHeight || document.documentElement.clientHeight || 0;
+            let gap = 0;
+            if (vv && ih - vv.height > 100) {
+                gap = Math.max(0, Math.round(ih - (vv.height + (vv.offsetTop || 0))));
             }
+            form.style.setProperty('bottom', gap + 'px', 'important');
         }
 
         function setTopBar(open) {
@@ -1218,7 +1204,7 @@
             } else {
                 if (was) lastBarCloseTime = Date.now();
                 if (form) {
-                    clearBottomInline(form);
+                    form.style.removeProperty('bottom');
                     if (form.contains(document.activeElement)) document.activeElement?.blur?.();
                 }
                 clearTimeout(unlockTimer);
@@ -1346,23 +1332,10 @@
             syncBottomPos();
         }
 
-        let pendingFollowAfterId = null;
-        let pendingFollowUntil = 0;
-        const getMaxMesId = (list = messages()) => list.reduce((mx, el) => Math.max(mx, Number(el.getAttribute('mesid')) || -1), -1);
-        function armFollowNewMessage() {
-            pendingFollowAfterId = getMaxMesId();
-            pendingFollowUntil = Date.now() + 20000;
-        }
-        function clearFollowNewMessage() {
-            pendingFollowAfterId = null;
-            pendingFollowUntil = 0;
-        }
-
         function selectMessage(el, goLast = false) {
-            const changed = active !== el;
-            if (active && changed) active.classList.remove('sf-active');
+            if (active && active !== el) active.classList.remove('sf-active');
             active = el;
-            if (changed) page = 0;
+            page = 0;
             if (active) {
                 wrapMessage(active);
                 active.classList.add('sf-active');
@@ -1438,7 +1411,6 @@
         function turn(dir, interactive = false) {
             if (!enabled || turning) return false;
             if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
-            clearFollowNewMessage();
 
             const list = messages();
             const tp = totalPagesOf();
@@ -1571,29 +1543,6 @@
             if (chat.lastElementChild !== footer) chat.append(footer);
             const list = messages();
             if (!list.length) { active = null; updateHeaderFooter(); return; }
-
-            // 仅当真正出现了比发送前更新的楼层时，才切到新楼层，绝不把旧楼层重置回第 1 页
-            if (pendingFollowAfterId !== null) {
-                if (Date.now() > pendingFollowUntil) {
-                    clearFollowNewMessage();
-                } else {
-                    const newest = list[list.length - 1];
-                    const newestId = Number(newest?.getAttribute('mesid'));
-                    if (newest && Number.isFinite(newestId) && newestId > pendingFollowAfterId) {
-                        cancelTurn();
-                        selectMessage(newest, false);
-                        // 若刚插入的是用户消息，继续等待紧随其后的 AI 新楼层；若是 AI 楼层则完成跟进
-                        if (newest.getAttribute('is_user') === 'true') {
-                            pendingFollowAfterId = newestId;
-                            pendingFollowUntil = Date.now() + 30000;
-                        } else {
-                            clearFollowNewMessage();
-                        }
-                        return;
-                    }
-                }
-            }
-
             if (!active || !list.includes(active)) {
                 cancelTurn();
                 selectMessage(list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
@@ -1624,7 +1573,7 @@
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
                 document.body.classList.remove('sf-top-open', 'sf-bot-open', 'sf-kb-open');
-                clearBottomInline(document.getElementById('form_sheld'));
+                document.getElementById('form_sheld')?.style.removeProperty('bottom');
                 header.remove();
                 footer.remove();
                 unwrapAll();
@@ -2130,8 +2079,11 @@
             if (e.target?.closest?.('#send_but')) {
                 const ta = document.getElementById('send_textarea');
                 if (ta && ta.value.trim()) {
-                    armFollowNewMessage();
                     setBotBar(false);
+                    setTimeout(() => {
+                        const list = messages();
+                        if (list.length) selectMessage(list[list.length - 1], false);
+                    }, 150);
                 }
             }
         }, true);
@@ -2162,10 +2114,6 @@
         window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
         window.visualViewport?.addEventListener('resize', () => { positionFab(); schedVP(); }, { passive: true });
         window.visualViewport?.addEventListener('scroll', () => { positionFab(); schedVP(); }, { passive: true });
-        const formElForObs = document.getElementById('form_sheld');
-        if (formElForObs && typeof ResizeObserver === 'function') {
-            new ResizeObserver(() => { if (enabled && isBotOpen()) syncBottomPos(); }).observe(formElForObs);
-        }
 
         const ctx = window.SillyTavern?.getContext?.();
         const es = ctx?.eventSource, et = ctx?.eventTypes;
@@ -2183,16 +2131,6 @@
                 if (enabled && active && Number(active.getAttribute('mesid')) === Number(id)) {
                     cancelTurn(); page = 0; schedule();
                 }
-            });
-            if (et.MESSAGE_SENT) es.on(et.MESSAGE_SENT, () => {
-                if (!enabled) return;
-                if (pendingFollowAfterId === null) {
-                    const curId = Number(active?.getAttribute('mesid'));
-                    pendingFollowAfterId = Number.isFinite(curId) ? curId : getMaxMesId() - 1;
-                    pendingFollowUntil = Date.now() + 30000;
-                }
-                setBotBar(false);
-                schedule();
             });
             ['MESSAGE_UPDATED', 'MESSAGE_RECEIVED', 'GENERATION_ENDED'].forEach(ev => {
                 if (et[ev]) es.on(et[ev], () => { if (enabled) schedule(); });

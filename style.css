@@ -369,9 +369,7 @@ body.sf-reading #qr--bar {
 body.sf-reading.sf-bot-open #form_sheld {
     display: block !important; position: fixed !important;
     left: 0 !important; right: 0 !important; bottom: 0 !important; top: auto !important;
-    width: 100% !important; max-width: 760px !important;
-    height: auto !important; max-height: none !important;
-    margin: 0 auto !important; padding: 0 !important;
+    width: 100% !important; max-width: 760px !important; margin: 0 auto !important; padding: 0 !important;
     background: transparent !important; border: none !important; box-shadow: none !important;
     z-index: 9350 !important; pointer-events: auto !important; transform: none !important;
 }
@@ -385,6 +383,10 @@ body.sf-reading.sf-bot-open #send_form {
     border-top: 1px solid color-mix(in srgb, var(--sf-bot-ink, var(--sf-ink, #2c343e)) 14%, transparent) !important;
     border-radius: 16px 16px 0 0 !important;
     box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.08) !important;
+}
+body.sf-reading.sf-bot-open #send_form::after {
+    content: "" !important; position: absolute !important; left: 0 !important; right: 0 !important; top: 100% !important;
+    height: 100px !important; background: var(--sf-bot-bg, var(--sf-paper, #e8edf2)) !important; pointer-events: none !important;
 }
 body.sf-reading.sf-bot-open.sf-kb-open #send_form { padding-bottom: 8px !important; }
 body.sf-reading.sf-bot-open #send_textarea {
