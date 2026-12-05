@@ -327,17 +327,23 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
 .sf-curl-mask {
     position: absolute; inset: 0; overflow: hidden;
     will-change: transform;
+    contain: layout style paint;
+    transform: translateZ(0);
 }
 .sf-paper-leaf {
     position: absolute; inset: 0;
     background: var(--sf-curl-bg, var(--sf-paper, #e8edf2)) var(--sf-bg-img, none) center / cover no-repeat;
     backface-visibility: hidden; -webkit-backface-visibility: hidden;
     will-change: transform;
+    contain: layout style paint;
+    transform: translateZ(0);
 }
 .sf-paper-leaf.sf-cover-leaf { box-shadow: 6px 0 24px rgba(0, 0, 0, 0.16); }
 .sf-curl-fold {
     position: absolute; top: 0; bottom: 0; left: 0; width: 0;
     pointer-events: none; will-change: transform, opacity;
+    contain: layout style;
+    transform: translateZ(0);
 }
 .sf-curl-back-shadow {
     position: absolute; top: 0; bottom: 0; right: 0; width: 32px;

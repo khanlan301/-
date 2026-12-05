@@ -239,13 +239,36 @@
         })).catch(() => {});
 
         async function prepareImage(item) {
-            const url = URL.createObjectURL(item.blob);
+            const rawUrl = URL.createObjectURL(item.blob);
             const img = new Image();
-            img.src = url;
+            img.src = rawUrl;
             try { await img.decode(); }
-            catch { URL.revokeObjectURL(url); throw new Error('图片无法解析'); }
+            catch { URL.revokeObjectURL(rawUrl); throw new Error('图片无法解析'); }
             const palette = extractWallpaperPalette(img);
-            return { id: item.id, name: item.name, blob: item.blob, url, palette };
+
+            // 超高分辨率壁纸自动生成适屏渲染图（长边 <= 1920px），大幅降低翻页时手机 GPU 显存与合成开销
+            let renderUrl = rawUrl;
+            const maxDim = 1920;
+            const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
+            if (nw > maxDim || nh > maxDim) {
+                try {
+                    const scale = maxDim / Math.max(nw, nh);
+                    const cw = Math.max(1, Math.round(nw * scale));
+                    const ch = Math.max(1, Math.round(nh * scale));
+                    const cvs = document.createElement('canvas');
+                    cvs.width = cw; cvs.height = ch;
+                    const c2d = cvs.getContext('2d');
+                    if (c2d) {
+                        c2d.drawImage(img, 0, 0, cw, ch);
+                        const scaledBlob = await new Promise(res => cvs.toBlob(res, 'image/jpeg', 0.9));
+                        if (scaledBlob) {
+                            renderUrl = URL.createObjectURL(scaledBlob);
+                            URL.revokeObjectURL(rawUrl);
+                        }
+                    }
+                } catch {}
+            }
+            return { id: item.id, name: item.name, blob: item.blob, url: renderUrl, palette };
         }
 
         /* ---- 创建 UI 元素 ---- */
@@ -1310,7 +1333,22 @@
             return Math.max(list.length, ctxLen, maxFloor);
         }
 
-        function updateHeaderFooter() {
+        const wordCountCache = new WeakMap();
+        const wrappedSigCache = new WeakMap();
+
+        function getCachedWordCount(mes) {
+            const textEl = getMesText(mes);
+            if (!textEl) return 0;
+            const raw = textEl.textContent || '';
+            const rawLen = raw.length;
+            const cached = wordCountCache.get(mes);
+            if (cached && cached.rawLen === rawLen) return cached.count;
+            const count = raw.replace(/\s+/g, '').length;
+            wordCountCache.set(mes, { rawLen, count });
+            return count;
+        }
+
+        function updateHeaderFooter(cachedTotalPages = 0) {
             if (!active) {
                 heading.textContent = '小说阅读器';
                 footLeft.textContent = '';
@@ -1321,22 +1359,27 @@
             const ch = ctx?.characters?.[ctx.characterId];
             const cardName = ch?.name || ch?.data?.name || ctx?.name2 || active.getAttribute('ch_name') || '';
             const floor = active.getAttribute('mesid') || '0';
-            heading.textContent = `${floor} ${cardName}`.trim();
+            const nextTitle = `${floor} ${cardName}`.trim();
+            if (heading.textContent !== nextTitle) heading.textContent = nextTitle;
 
-            const len = (getMesText(active)?.innerText || '').replace(/\s+/g, '').length;
-            footLeft.textContent = len ? `${len.toLocaleString()} 字` : '';
+            const len = getCachedWordCount(active);
+            const nextLeft = len ? `${len.toLocaleString()} 字` : '';
+            if (footLeft.textContent !== nextLeft) footLeft.textContent = nextLeft;
+
             if (settings.flipMode === 'scroll') {
                 const v = getViewport(active);
                 const maxScroll = v ? Math.max(0, v.scrollHeight - v.clientHeight) : 0;
                 const pct = maxScroll > 2 ? Math.min(100, Math.max(0, Math.round((v.scrollTop / maxScroll) * 100))) : 100;
-                footRight.textContent = `${pct}%`;
+                const nextRight = `${pct}%`;
+                if (footRight.textContent !== nextRight) footRight.textContent = nextRight;
                 const list = messages();
                 const idx = list.indexOf(active);
                 scrollPrevBtn.disabled = idx <= 0;
                 scrollNextBtn.disabled = idx < 0 || idx >= list.length - 1;
             } else {
-                const tp = totalPagesOf(active);
-                footRight.textContent = `${page + 1} / ${tp}`;
+                const tp = cachedTotalPages || totalPagesOf(active);
+                const nextRight = `${page + 1} / ${tp}`;
+                if (footRight.textContent !== nextRight) footRight.textContent = nextRight;
             }
         }
 
@@ -1354,10 +1397,18 @@
                 text.before(vp);
                 vp.appendChild(text);
             }
-            for (const el of text.querySelectorAll('div, section, article, blockquote, pre')) {
+            const sig = text.childElementCount + ':' + (text.textContent?.length || 0);
+            if (wrappedSigCache.get(mes) === sig) return;
+            wrappedSigCache.set(mes, sig);
+
+            // 先批量读取高度再批量写入 class，彻底消除布局抖动（Layout Thrashing）
+            const candidates = [...text.querySelectorAll('div, section, article, blockquote, pre')];
+            const toMark = [];
+            for (const el of candidates) {
                 if (el.classList.contains('sf-flow-break')) continue;
-                if (el.offsetHeight > 140 || el.querySelector('p')) el.classList.add('sf-flow-break');
+                if (el.offsetHeight > 140 || el.querySelector('p')) toMark.push(el);
             }
+            for (const el of toMark) el.classList.add('sf-flow-break');
         }
 
         function unwrapAll() {
@@ -1371,13 +1422,18 @@
             const v = getViewport();
             const text = getMesText();
             const colW = getExactColWidth();
+            let tp = 0;
             if (v && text && colW > 0) {
-                v.style.setProperty('--sf-vp-w', `${colW}px`);
+                if (v.style.getPropertyValue('--sf-vp-w') !== `${colW}px`) {
+                    v.style.setProperty('--sf-vp-w', `${colW}px`);
+                }
                 if (settings.flipMode === 'scroll') {
                     v.scrollLeft = 0;
                 } else {
-                    text.style.setProperty('--sf-col-w', `${colW}px`);
-                    const tp = totalPagesOf();
+                    if (text.style.getPropertyValue('--sf-col-w') !== `${colW}px`) {
+                        text.style.setProperty('--sf-col-w', `${colW}px`);
+                    }
+                    tp = Math.max(1, Math.ceil((v.scrollWidth + 32) / (colW + 40)));
                     page = Math.max(0, Math.min(page, tp - 1));
                     v.scrollLeft = page * (colW + 40);
                 }
@@ -1385,7 +1441,7 @@
             const list = messages();
             const i = list.indexOf(active);
             if (i >= 0) activeIndex = i;
-            updateHeaderFooter();
+            updateHeaderFooter(tp);
             syncBottomPos();
         }
 
@@ -1429,21 +1485,23 @@
             cur.rollback?.();
         }
 
-        function stripIdsAndHandlers(el) {
-            for (const n of [el, ...el.querySelectorAll('*')]) {
-                n.removeAttribute('id');
-                for (const a of [...n.attributes]) if (a.name.startsWith('on')) n.removeAttribute(a.name);
-            }
+        let pendingSyncAfterTurn = false;
+
+        function stripIdsFast(el) {
+            if (el.hasAttribute('id')) el.removeAttribute('id');
+            const withIds = el.querySelectorAll('[id]');
+            for (let i = 0; i < withIds.length; i++) withIds[i].removeAttribute('id');
         }
 
-        function snapshot() {
+        function snapshot(customPage = null, customRightText = null, cachedRect = null, cachedColW = 0) {
             const srcVp = getViewport();
             if (!srcVp || !active) return null;
-            const rect = chat.getBoundingClientRect();
+            const rect = cachedRect || chat.getBoundingClientRect();
             if (!rect.width || !rect.height) return null;
 
-            const colW = getExactColWidth() || srcVp.clientWidth || 0;
-            const offsetPx = page * (colW + 40);
+            const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0;
+            const usePage = customPage !== null ? customPage : page;
+            const offsetPx = usePage * (colW + 40);
 
             const layer = document.createElement('div');
             layer.className = 'sf-turn-layer';
@@ -1457,23 +1515,33 @@
             hClone.className = 'sf-header-clone';
             hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone');
             hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone');
-            stripIdsAndHandlers(hClone);
+            stripIdsFast(hClone);
 
-            const mClone = active.cloneNode(true);
-            mClone.querySelectorAll('script, iframe, video, audio, object, embed').forEach(n => n.remove());
-            stripIdsAndHandlers(mClone);
+            // 极速轻量克隆：只克隆 .sf-viewport，彻底跳过头像、按钮、隐藏思维链等重型无关 DOM
+            const mClone = document.createElement('div');
+            mClone.className = active.className;
+            const blockClone = document.createElement('div');
+            blockClone.className = 'mes_block';
+            const cVp = srcVp.cloneNode(true);
+            const heavy = cVp.querySelectorAll('script, iframe, video, audio, object, embed, .mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content');
+            for (let i = 0; i < heavy.length; i++) heavy[i].remove();
+            stripIdsFast(cVp);
+            cVp.scrollLeft = 0;
 
-            const cVp = mClone.querySelector('.sf-viewport');
-            const cText = mClone.querySelector('.sf-viewport .mes_text');
-            if (cVp) cVp.scrollLeft = 0;
+            const cText = cVp.querySelector('.mes_text');
             if (cText && offsetPx > 0) {
                 cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
             }
+            blockClone.appendChild(cVp);
+            mClone.appendChild(blockClone);
 
             const fClone = footer.cloneNode(true);
             fClone.className = 'sf-footer-clone';
             fClone.querySelector('#sf-scroll-nav, .sf-scroll-nav')?.remove();
-            stripIdsAndHandlers(fClone);
+            if (customRightText !== null && fClone.lastElementChild) {
+                fClone.lastElementChild.textContent = customRightText;
+            }
+            stripIdsFast(fClone);
 
             cloneChat.append(hClone, mClone, fClone);
             leaf.append(cloneChat);
@@ -1502,7 +1570,9 @@
                 return true;
             }
 
-            const tp = totalPagesOf();
+            const colW = getExactColWidth();
+            const v = getViewport();
+            const tp = v && colW ? Math.max(1, Math.ceil((v.scrollWidth + 32) / (colW + 40))) : totalPagesOf();
             const sameCh = page + dir >= 0 && page + dir < tp;
             if (!sameCh && !list[curIdx + dir]) {
                 if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
@@ -1511,32 +1581,58 @@
 
             const original = { active, page };
             const noAnim = mode === 'none';
-            const before = !noAnim ? snapshot() : null;
 
-            if (sameCh) { page += dir; layout(); }
-            else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
+            if (noAnim) {
+                if (sameCh) { page += dir; layout(); }
+                else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
+                return true;
+            }
 
-            if (noAnim || !before) { before?.layer.remove(); return true; }
+            const chatRect = chat.getBoundingClientRect();
 
-            let paint, snap = before;
+            // 同章向前翻页（dir < 0）单快照直通：底层 #chat 保留当前页垫底，只克隆 1 张目标页快照卷入/覆盖进来，结束提交时才切页
+            const singleTargetOverlay = sameCh && dir < 0 && (mode === 'curl' || mode === 'cover');
+            let deferredCommit = null;
+            let before = null;
+            let snap = null;
+
+            if (singleTargetOverlay) {
+                const targetPage = page + dir;
+                snap = snapshot(targetPage, `${targetPage + 1} / ${tp}`, chatRect, colW);
+                if (!snap) { page = targetPage; layout(); return true; }
+                deferredCommit = () => { page = targetPage; layout(); };
+            } else {
+                before = snapshot(null, null, chatRect, colW);
+                if (sameCh) { page += dir; layout(); }
+                else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
+                if (!before) return true;
+                snap = before;
+            }
+
+            let paint;
             if (mode === 'vertical') {
-                // 单层快照优化：直接将当前页快照向上/下滑走，露出底层已切换好的目标页，减少 50% DOM 克隆卡顿
-                const dist = before.layer.clientHeight || window.innerHeight;
+                const dist = chatRect.height || window.innerHeight;
                 before.leaf.classList.add('sf-vert-leaf');
                 paint = e => {
                     const c = Math.max(0, Math.min(1, e));
                     before.leaf.style.transform = `translate3d(0,${(-dir * c * dist).toFixed(2)}px,0)`;
                 };
             } else if (mode === 'cover') {
-                const dist = before.layer.clientWidth || window.innerWidth;
+                const dist = chatRect.width || window.innerWidth;
                 if (dir > 0) {
                     before.leaf.classList.add('sf-cover-leaf');
                     paint = e => {
                         const c = Math.max(0, Math.min(1, e));
                         before.leaf.style.transform = `translate3d(${(-c * dist).toFixed(2)}px,0,0)`;
                     };
+                } else if (singleTargetOverlay) {
+                    snap.leaf.classList.add('sf-cover-leaf');
+                    paint = e => {
+                        const c = Math.max(0, Math.min(1, e));
+                        snap.leaf.style.transform = `translate3d(${((c - 1) * dist).toFixed(2)}px,0,0)`;
+                    };
                 } else {
-                    const after = snapshot();
+                    const after = snapshot(null, null, chatRect, colW);
                     if (!after) { before.layer.remove(); return true; }
                     after.layer.replaceChildren(before.leaf, after.leaf);
                     after.leaf.classList.add('sf-cover-leaf');
@@ -1548,9 +1644,9 @@
                     snap = after;
                 }
             } else if (mode === 'slide') {
-                const after = snapshot();
+                const after = snapshot(null, null, chatRect, colW);
                 if (!after) { before.layer.remove(); return true; }
-                const dist = after.layer.clientWidth || window.innerWidth;
+                const dist = chatRect.width || window.innerWidth;
                 after.layer.replaceChildren(before.leaf, after.leaf);
                 paint = e => {
                     const c = Math.max(0, Math.min(1, e));
@@ -1560,11 +1656,11 @@
                 before.layer.remove();
                 snap = after;
             } else {
-                if (dir < 0) {
-                    const after = snapshot();
+                if (dir < 0 && !singleTargetOverlay) {
+                    const after = snapshot(null, null, chatRect, colW);
                     if (after) { after.layer.prepend(before.leaf); before.layer.remove(); snap = after; }
                 }
-                const w = snap.layer.getBoundingClientRect().width;
+                const w = chatRect.width || snap.layer.clientWidth || window.innerWidth;
                 const mask = document.createElement('div');
                 mask.className = 'sf-curl-mask';
                 snap.leaf.before(mask);
@@ -1596,36 +1692,47 @@
             }
 
             let rafId = 0;
+            const cleanupTurn = () => {
+                cur.layer.remove();
+                if (turning === cur) turning = null;
+                if (pendingSyncAfterTurn) {
+                    pendingSyncAfterTurn = false;
+                    schedule();
+                }
+            };
             const cur = { layer: snap.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
             const started = performance.now();
-            const dur = mode === 'curl' ? 300 : 250;
+            const dur = mode === 'curl' ? 280 : 230;
 
             function render(now) {
                 const t = Math.min(1, (now - started) / dur);
                 paint(1 - Math.pow(1 - t, 3.2));
                 if (t < 1) rafId = requestAnimationFrame(render);
-                else { cur.layer.remove(); if (turning === cur) turning = null; }
+                else {
+                    if (deferredCommit) deferredCommit();
+                    cleanupTurn();
+                }
             }
 
             if (interactive) {
-                cur.rollback = () => {
+                cur.rollback = singleTargetOverlay ? null : () => {
                     if (original.active?.isConnected) { selectMessage(original.active, false); page = original.page; layout(); }
                 };
                 cur.dragTo = paint;
                 cur.finish = (from, commit) => {
                     const targetVal = commit ? 1 : 0;
-                    const fDur = Math.max(110, Math.round(120 + 140 * Math.abs(targetVal - from)));
+                    const fDur = Math.max(100, Math.round(110 + 130 * Math.abs(targetVal - from)));
                     const begin = performance.now();
                     const step = now => {
                         const t = Math.min(1, (now - begin) / fDur);
                         paint(from + (targetVal - from) * (1 - Math.pow(1 - t, 3)));
                         if (t < 1) rafId = requestAnimationFrame(step);
                         else {
-                            if (!commit) cur.rollback?.();
+                            if (commit) { if (deferredCommit) deferredCommit(); }
+                            else cur.rollback?.();
                             cur.rollback = null;
-                            cur.layer.remove();
-                            if (turning === cur) turning = null;
+                            cleanupTurn();
                         }
                     };
                     rafId = requestAnimationFrame(step);
@@ -2110,14 +2217,22 @@
         wandEntry.innerHTML = '<div class="fa-solid fa-book-open extensionsMenuExtensionButton"></div><span>小说阅读器设置</span>';
         wandEntry.addEventListener('click', openSettings);
 
+        let mountObs = null;
         const mountEntries = () => {
             const extSettings = document.querySelector('#extensions_settings');
             if (extSettings && !extBox.isConnected) extSettings.appendChild(extBox);
             const menu = document.querySelector('#extensionsMenu');
             if (menu && !wandEntry.isConnected) menu.appendChild(wandEntry);
+            if (extBox.isConnected && wandEntry.isConnected && mountObs) {
+                mountObs.disconnect();
+                mountObs = null;
+            }
         };
         mountEntries();
-        new MutationObserver(mountEntries).observe(document.body, { childList: true, subtree: true });
+        if (!extBox.isConnected || !wandEntry.isConnected) {
+            mountObs = new MutationObserver(mountEntries);
+            mountObs.observe(document.body, { childList: true, subtree: true });
+        }
 
         /* ---- 触摸拖拽与点击分区 ---- */
         const INTERACTIVE = 'a,button,input,textarea,select,summary,label,video,audio,iframe,[role="button"],[onclick],[contenteditable="true"]';
@@ -2175,12 +2290,19 @@
                 drag.lastPos = curPos; drag.lastTime = now;
             }
             drag.val = Math.max(0, Math.min(1, -primary * drag.dir / drag.span));
-            turning?.dragTo?.(drag.val);
+            if (!drag.raf) {
+                drag.raf = requestAnimationFrame(() => {
+                    if (!drag) return;
+                    drag.raf = 0;
+                    turning?.dragTo?.(drag.val);
+                });
+            }
             if (e.cancelable) e.preventDefault();
         });
 
         function endDrag(e) {
             if (!drag || drag.id !== e.pointerId) return;
+            if (drag.raf) { cancelAnimationFrame(drag.raf); drag.raf = 0; }
             if (drag.dir) {
                 suppressTapUntil = performance.now() + 90;
                 const flick = performance.now() - drag.lastTime < 90 && drag.velocity >= 0.28 && drag.val >= 0.04;
@@ -2252,7 +2374,9 @@
                 if (sig !== dirSig) renderDirectory();
                 else updateLoadBtn();
             }
-            if (enabled && !document.body.classList.contains('sf-kb-open')) schedule();
+            if (!enabled || document.body.classList.contains('sf-kb-open')) return;
+            if (turning) { pendingSyncAfterTurn = true; return; }
+            schedule();
         }).observe(chat, { childList: true, subtree: true, characterData: true });
 
         window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
