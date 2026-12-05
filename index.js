@@ -45,9 +45,10 @@
             fontSize: 17,
             lineHeight: 1.9,
             paraGap: 0.95,
-            sideSpace: 24,
-            topSpace: 16,
-            bottomSpace: 18,
+            leftSpace: 24,
+            rightSpace: 24,
+            topSpace: 10,
+            bottomSpace: 10,
             textAlign: 'justify',   // 'left' | 'justify' | 'right'
             flipMode: 'curl',
             hideFloat: false,
@@ -82,7 +83,14 @@
         ];
 
         const settings = Object.assign({}, DEFAULTS);
-        try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch {}
+        try {
+            const rawSaved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+            if (rawSaved && typeof rawSaved === 'object') {
+                if (rawSaved.leftSpace == null && Number.isFinite(Number(rawSaved.sideSpace))) rawSaved.leftSpace = Number(rawSaved.sideSpace);
+                if (rawSaved.rightSpace == null && Number.isFinite(Number(rawSaved.sideSpace))) rawSaved.rightSpace = Number(rawSaved.sideSpace);
+                Object.assign(settings, rawSaved);
+            }
+        } catch {}
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
@@ -336,15 +344,19 @@
                         </div>
                     </div>
                     <div class="sf-slider-item">
-                        <div class="sf-slider-head"><span>左右边距</span><output data-out="sideSpace"></output></div>
-                        <input type="range" name="sideSpace" min="12" max="64" step="2">
+                        <div class="sf-slider-head"><span>左边留白</span><output data-out="leftSpace"></output></div>
+                        <input type="range" name="leftSpace" min="8" max="80" step="2">
                     </div>
                     <div class="sf-slider-item">
-                        <div class="sf-slider-head"><span>顶部留白</span><output data-out="topSpace"></output></div>
+                        <div class="sf-slider-head"><span>右边留白</span><output data-out="rightSpace"></output></div>
+                        <input type="range" name="rightSpace" min="8" max="80" step="2">
+                    </div>
+                    <div class="sf-slider-item">
+                        <div class="sf-slider-head"><span>正文上留白</span><output data-out="topSpace"></output></div>
                         <input type="range" name="topSpace" min="0" max="120" step="2">
                     </div>
                     <div class="sf-slider-item">
-                        <div class="sf-slider-head"><span>底部留白</span><output data-out="bottomSpace"></output></div>
+                        <div class="sf-slider-head"><span>正文下留白</span><output data-out="bottomSpace"></output></div>
                         <input type="range" name="bottomSpace" min="0" max="120" step="2">
                     </div>
                     <div class="sf-slider-item">
@@ -1709,7 +1721,8 @@
             s.setProperty('--sf-font-size', settings.fontSize + 'px');
             s.setProperty('--sf-line-height', String(settings.lineHeight));
             s.setProperty('--sf-para-gap', settings.paraGap + 'em');
-            s.setProperty('--sf-side-space', settings.sideSpace + 'px');
+            s.setProperty('--sf-left-space', settings.leftSpace + 'px');
+            s.setProperty('--sf-right-space', settings.rightSpace + 'px');
             s.setProperty('--sf-top-space', settings.topSpace + 'px');
             s.setProperty('--sf-bottom-space', settings.bottomSpace + 'px');
             s.setProperty('--sf-text-align', settings.textAlign);
@@ -1741,12 +1754,13 @@
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
             setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
-            setDlg.querySelector('[data-out="sideSpace"]').textContent = settings.sideSpace + 'px';
+            setDlg.querySelector('[data-out="leftSpace"]').textContent = settings.leftSpace + 'px';
+            setDlg.querySelector('[data-out="rightSpace"]').textContent = settings.rightSpace + 'px';
             setDlg.querySelector('[data-out="topSpace"]').textContent = settings.topSpace + 'px';
             setDlg.querySelector('[data-out="bottomSpace"]').textContent = settings.bottomSpace + 'px';
             setDlg.querySelector('[data-out="paraGap"]').textContent = settings.paraGap.toFixed(2) + 'em';
 
-            ['sideSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
+            ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
                 setDlg.querySelector(`[name="${k}"]`).value = String(settings[k]);
             });
             setDlg.querySelectorAll('[data-theme]').forEach(btn => {
@@ -1868,7 +1882,7 @@
             }
             else if (act === 'open-dir') { setDlg.close(); openDirectory(); }
             else if (act === 'reset-typo') {
-                ['fontSize', 'lineHeight', 'paraGap', 'sideSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
+                ['fontSize', 'lineHeight', 'paraGap', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
                 saveSettings(); applyAppearance(); showToast('已恢复默认排版');
             }
         });
@@ -1878,7 +1892,7 @@
                 settings[k] = e.target.value; saveSettings(); applyAppearance();
             });
         });
-        ['sideSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
+        ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
                 settings[k] = Number(e.target.value); saveSettings(); applyAppearance();
             });

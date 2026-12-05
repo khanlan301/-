@@ -66,10 +66,10 @@ body.sf-reading .sf-chat-clone {
     box-sizing: border-box !important;
     overflow: hidden !important;
     background: var(--sf-curl-bg, var(--sf-paper, #e8edf2)) var(--sf-bg-img, none) center / cover no-repeat !important;
-    padding-top: calc(var(--sf-top-space, 16px) + var(--sf-sat, 0px)) !important;
-    padding-right: calc(var(--sf-side-space, 24px) + env(safe-area-inset-right, 0px)) !important;
-    padding-bottom: calc(var(--sf-bottom-space, 18px) + var(--sf-sab, 0px)) !important;
-    padding-left: calc(var(--sf-side-space, 24px) + env(safe-area-inset-left, 0px)) !important;
+    padding-top: calc(14px + var(--sf-sat, 0px)) !important;
+    padding-right: calc(var(--sf-right-space, 24px) + env(safe-area-inset-right, 0px)) !important;
+    padding-bottom: calc(16px + var(--sf-sab, 0px)) !important;
+    padding-left: calc(var(--sf-left-space, 24px) + env(safe-area-inset-left, 0px)) !important;
     touch-action: none !important;
     user-select: none !important;
     -webkit-user-select: none !important;
@@ -156,7 +156,7 @@ body.sf-reading .sf-chat-clone > .mes.sf-active {
     min-height: 0 !important;
     max-height: none !important;
     margin: 0 auto !important;
-    padding: 0 !important;
+    padding: var(--sf-top-space, 10px) 0 var(--sf-bottom-space, 10px) 0 !important;
     border: 0 !important;
     border-radius: 0 !important;
     background: transparent !important;
