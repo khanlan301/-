@@ -1171,16 +1171,30 @@
             }
         }
 
+        function clearBottomInline(form) {
+            if (!form) return;
+            form.style.removeProperty('top');
+            form.style.removeProperty('bottom');
+        }
+
         function syncBottomPos() {
             const form = document.getElementById('form_sheld');
             if (!isBotOpen() || !form) return;
             const vv = window.visualViewport;
-            const ih = window.innerHeight || document.documentElement.clientHeight || 0;
-            let gap = 0;
-            if (vv && ih - vv.height > 100) {
-                gap = Math.max(0, Math.round(ih - (vv.height + (vv.offsetTop || 0))));
+            const viewTop = vv ? (vv.offsetTop || 0) : 0;
+            const viewHeight = vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 0);
+            const formH = form.getBoundingClientRect().height || 52;
+            const targetTop = Math.max(viewTop + 48, Math.round(viewTop + viewHeight - formH));
+
+            form.style.setProperty('bottom', 'auto', 'important');
+            form.style.setProperty('top', `${targetTop}px`, 'important');
+
+            // 实测坐标自校准：兼容不同安卓浏览器对 position:fixed 参照系（布局视口/可视视口）的差异，杜绝双倍偏移飞到顶部
+            const actual = form.getBoundingClientRect();
+            const dy = actual.top - targetTop;
+            if (Math.abs(dy) > 1) {
+                form.style.setProperty('top', `${Math.round(targetTop - dy)}px`, 'important');
             }
-            form.style.setProperty('bottom', gap + 'px', 'important');
         }
 
         function setTopBar(open) {
@@ -1204,7 +1218,7 @@
             } else {
                 if (was) lastBarCloseTime = Date.now();
                 if (form) {
-                    form.style.removeProperty('bottom');
+                    clearBottomInline(form);
                     if (form.contains(document.activeElement)) document.activeElement?.blur?.();
                 }
                 clearTimeout(unlockTimer);
@@ -1610,7 +1624,7 @@
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
                 document.body.classList.remove('sf-top-open', 'sf-bot-open', 'sf-kb-open');
-                document.getElementById('form_sheld')?.style.removeProperty('bottom');
+                clearBottomInline(document.getElementById('form_sheld'));
                 header.remove();
                 footer.remove();
                 unwrapAll();
@@ -2148,6 +2162,10 @@
         window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
         window.visualViewport?.addEventListener('resize', () => { positionFab(); schedVP(); }, { passive: true });
         window.visualViewport?.addEventListener('scroll', () => { positionFab(); schedVP(); }, { passive: true });
+        const formElForObs = document.getElementById('form_sheld');
+        if (formElForObs && typeof ResizeObserver === 'function') {
+            new ResizeObserver(() => { if (enabled && isBotOpen()) syncBottomPos(); }).observe(formElForObs);
+        }
 
         const ctx = window.SillyTavern?.getContext?.();
         const es = ctx?.eventSource, et = ctx?.eventTypes;
