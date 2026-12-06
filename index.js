@@ -59,6 +59,7 @@
             floatDock: true,
             backgroundId: null,
             backgroundEnabled: false,
+            bgColors: {},
             floatX: 1,
             floatY: 0.56
         };
@@ -115,6 +116,58 @@
         settings.paper = normalizeHexColor(settings.paper) || DEFAULTS.paper;
         settings.ink = normalizeHexColor(settings.ink) || DEFAULTS.ink;
         settings.quote = normalizeHexColor(settings.quote) || DEFAULTS.quote;
+        if (!settings.bgColors || typeof settings.bgColors !== 'object' || Array.isArray(settings.bgColors)) {
+            settings.bgColors = {};
+        } else {
+            const cleanBgColors = {};
+            for (const [bid, pair] of Object.entries(settings.bgColors)) {
+                if (!bid || !pair || typeof pair !== 'object') continue;
+                cleanBgColors[bid] = {
+                    ink: normalizeHexColor(pair.ink) || settings.ink,
+                    quote: normalizeHexColor(pair.quote) || settings.quote
+                };
+            }
+            settings.bgColors = cleanBgColors;
+        }
+
+        function ensureBgColorEntry(bgId, seedInk = settings.ink, seedQuote = settings.quote) {
+            if (!bgId) return null;
+            if (!settings.bgColors[bgId] || typeof settings.bgColors[bgId] !== 'object') {
+                settings.bgColors[bgId] = {
+                    ink: normalizeHexColor(seedInk) || DEFAULTS.ink,
+                    quote: normalizeHexColor(seedQuote) || DEFAULTS.quote
+                };
+            }
+            return settings.bgColors[bgId];
+        }
+
+        function getEffectiveColors() {
+            if (settings.backgroundEnabled && settings.backgroundId) {
+                const entry = settings.bgColors[settings.backgroundId];
+                if (entry) {
+                    return {
+                        ink: normalizeHexColor(entry.ink) || settings.ink,
+                        quote: normalizeHexColor(entry.quote) || settings.quote
+                    };
+                }
+            }
+            return { ink: settings.ink, quote: settings.quote };
+        }
+
+        function setEffectiveColor(key, hex) {
+            if (key === 'paper') {
+                settings.paper = hex;
+                return;
+            }
+            if (key === 'ink' || key === 'quote') {
+                if (settings.backgroundEnabled && settings.backgroundId) {
+                    const entry = ensureBgColorEntry(settings.backgroundId);
+                    entry[key] = hex;
+                } else {
+                    settings[key] = hex;
+                }
+            }
+        }
 
         let enabled = false;
         let active = null;
@@ -356,7 +409,7 @@
                     </div>
                 </div>
                 <div>
-                    <div class="sf-sec-title">自定义调色（输入十六进制色值）</div>
+                    <div class="sf-sec-title" id="sf-custom-color-title">自定义调色（输入十六进制色值）</div>
                     <div class="sf-color-row">
                         <label class="sf-color-chip">
                             <span>纸张底色</span>
@@ -447,7 +500,26 @@
                 <div class="sf-sec-title">本地背景 · <span id="sf-bg-cnt">0</span> / ${MAX_BG}</div>
                 <div class="sf-bg-grid" id="sf-bg-grid"></div>
                 <input type="file" name="bgFile" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
-                <p class="sf-note">启用壁纸后，状态栏、底栏与翻页纸背会自动吸取壁纸色调；点“色彩”里的预设纸色可切回纯色。</p>
+                <div id="sf-bg-color-panel" class="sf-bg-color-panel" hidden>
+                    <div class="sf-sec-title" id="sf-bg-color-title">当前壁纸专属配色</div>
+                    <div class="sf-color-row">
+                        <label class="sf-color-chip">
+                            <span>正文颜色</span>
+                            <span class="sf-hex-box">
+                                <span class="sf-hex-prefix">#</span>
+                                <input type="text" class="sf-hex-input" name="bgInk" maxlength="9" autocomplete="off" spellcheck="false" placeholder="322d26">
+                            </span>
+                        </label>
+                        <label class="sf-color-chip">
+                            <span>引用颜色</span>
+                            <span class="sf-hex-box">
+                                <span class="sf-hex-prefix">#</span>
+                                <input type="text" class="sf-hex-input" name="bgQuote" maxlength="9" autocomplete="off" spellcheck="false" placeholder="f58170">
+                            </span>
+                        </label>
+                    </div>
+                </div>
+                <p class="sf-note">每张壁纸都会独立保存专属的正文颜色与引用颜色，切换壁纸时自动生效；点“色彩”里的预设纸色可切回纯色。</p>
             </div>
             <div class="sf-pane" data-pane="music">
                 <div class="sf-mu-card">
@@ -2019,9 +2091,10 @@
             invalidateTemplate();
             const s = document.body.style;
             const pal = getActivePalette();
+            const effColors = getEffectiveColors();
             s.setProperty('--sf-paper', settings.paper);
-            s.setProperty('--sf-ink', settings.ink);
-            s.setProperty('--sf-quote', settings.quote);
+            s.setProperty('--sf-ink', effColors.ink);
+            s.setProperty('--sf-quote', effColors.quote);
             s.setProperty('--sf-top-bg', pal.top);
             s.setProperty('--sf-bot-bg', pal.bot);
             s.setProperty('--sf-curl-bg', pal.mid);
@@ -2060,12 +2133,40 @@
             uiBtn.innerHTML = settings.uiTheme === 'dark' ? ICONS.moon : ICONS.sun;
             uiBtn.title = settings.uiTheme === 'dark' ? '当前夜间面板，点击切换日间' : '当前日间面板，点击切换夜间';
 
+            const effColors = getEffectiveColors();
+            const activeBgIdx = settings.backgroundEnabled && settings.backgroundId
+                ? backgrounds.findIndex(b => b.id === settings.backgroundId)
+                : -1;
+            const customTitle = setDlg.querySelector('#sf-custom-color-title');
+            if (customTitle) {
+                customTitle.textContent = activeBgIdx >= 0
+                    ? `自定义调色（壁纸 ${activeBgIdx + 1} 专属，独立保存）`
+                    : '自定义调色（输入十六进制色值）';
+            }
+            const effMap = { paper: settings.paper, ink: effColors.ink, quote: effColors.quote };
             ['paper', 'ink', 'quote'].forEach(k => {
                 const inp = setDlg.querySelector(`[name="${k}"]`);
                 if (inp && document.activeElement !== inp) {
-                    inp.value = String(settings[k] || '').replace(/^#/, '');
+                    inp.value = String(effMap[k] || '').replace(/^#/, '');
                 }
             });
+            const bgPanel = setDlg.querySelector('#sf-bg-color-panel');
+            if (bgPanel) {
+                const showBgPanel = activeBgIdx >= 0;
+                bgPanel.hidden = !showBgPanel;
+                if (showBgPanel) {
+                    const bgTitle = setDlg.querySelector('#sf-bg-color-title');
+                    if (bgTitle) bgTitle.textContent = `壁纸 ${activeBgIdx + 1} 专属配色（独立保存）`;
+                    const bgInkInp = setDlg.querySelector('[name="bgInk"]');
+                    const bgQuoteInp = setDlg.querySelector('[name="bgQuote"]');
+                    if (bgInkInp && document.activeElement !== bgInkInp) {
+                        bgInkInp.value = String(effColors.ink || '').replace(/^#/, '');
+                    }
+                    if (bgQuoteInp && document.activeElement !== bgQuoteInp) {
+                        bgQuoteInp.value = String(effColors.quote || '').replace(/^#/, '');
+                    }
+                }
+            }
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
             setDlg.querySelector('[name="floatDock"]').checked = settings.floatDock !== false;
             setDlg.querySelector('[name="firstIndent"]').checked = !!settings.firstIndent;
@@ -2112,6 +2213,7 @@
                 tile.addEventListener('click', () => {
                     settings.backgroundId = item.id;
                     settings.backgroundEnabled = true;
+                    ensureBgColorEntry(item.id);
                     saveSettings(); applyAppearance(); renderBgGrid();
                 });
 
@@ -2128,6 +2230,7 @@
                         await dbPut('backgrounds', remain.map(({ id, name, blob }) => ({ id, name, blob })));
                         URL.revokeObjectURL(item.url);
                         backgrounds = remain;
+                        delete settings.bgColors[item.id];
                         if (settings.backgroundId === item.id) {
                             settings.backgroundId = remain[0]?.id || null;
                             settings.backgroundEnabled = false;
@@ -2210,8 +2313,7 @@
             }
         });
 
-        ['paper', 'ink', 'quote'].forEach(k => {
-            const inp = setDlg.querySelector(`[name="${k}"]`);
+        function bindHexColorInput(inp, getCur, onApply) {
             if (!inp) return;
             inp.addEventListener('keydown', e => {
                 e.stopPropagation();
@@ -2222,7 +2324,7 @@
                 if (raw !== e.target.value) e.target.value = raw;
                 const hex = normalizeHexColor(raw);
                 if (hex) {
-                    settings[k] = hex;
+                    onApply(hex);
                     saveSettings();
                     applyAppearance();
                 }
@@ -2230,15 +2332,38 @@
             inp.addEventListener('blur', e => {
                 const hex = normalizeHexColor(e.target.value);
                 if (hex) {
-                    settings[k] = hex;
+                    onApply(hex);
                     e.target.value = hex.slice(1);
                     saveSettings();
                     applyAppearance();
                 } else {
-                    e.target.value = String(settings[k] || '').replace(/^#/, '');
+                    e.target.value = String(getCur() || '').replace(/^#/, '');
                     showToast('请输入 3 位或 6 位十六进制色值，如 f58170');
                 }
             });
+        }
+
+        ['paper', 'ink', 'quote'].forEach(k => {
+            bindHexColorInput(
+                setDlg.querySelector(`[name="${k}"]`),
+                () => (k === 'paper' ? settings.paper : getEffectiveColors()[k]),
+                hex => setEffectiveColor(k, hex)
+            );
+        });
+        [
+            ['bgInk', 'ink'],
+            ['bgQuote', 'quote']
+        ].forEach(([name, key]) => {
+            bindHexColorInput(
+                setDlg.querySelector(`[name="${name}"]`),
+                () => getEffectiveColors()[key],
+                hex => {
+                    if (settings.backgroundEnabled && settings.backgroundId) {
+                        const entry = ensureBgColorEntry(settings.backgroundId);
+                        entry[key] = hex;
+                    }
+                }
+            );
         });
         ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale'].forEach(k => {
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
@@ -2269,9 +2394,11 @@
                 const item = await prepareImage({ id, name: file.name, blob: file });
                 const next = [...backgrounds, item];
                 await dbPut('backgrounds', next.map(({ id: i, name: n, blob: b }) => ({ id: i, name: n, blob: b })));
+                const seedColors = getEffectiveColors();
                 backgrounds = next;
                 settings.backgroundId = item.id;
                 settings.backgroundEnabled = true;
+                ensureBgColorEntry(item.id, seedColors.ink, seedColors.quote);
                 saveSettings(); applyAppearance();
             } catch (err) {
                 showToast(err.message || '图片导入失败');
@@ -2819,6 +2946,10 @@
             if (!Array.isArray(saved) || !saved.length) return;
             for (const item of saved.slice(0, MAX_BG)) {
                 try { backgrounds.push(await prepareImage(item)); } catch {}
+            }
+            if (settings.backgroundEnabled && settings.backgroundId && backgrounds.some(b => b.id === settings.backgroundId)) {
+                ensureBgColorEntry(settings.backgroundId);
+                saveSettings();
             }
             applyAppearance();
             renderBgGrid();

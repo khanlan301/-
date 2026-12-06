@@ -930,6 +930,11 @@ dialog.sf-sheet input[type="text"].sf-hex-input::placeholder {
     font-size: 11.5px; cursor: pointer;
 }
 .sf-bg-add:disabled { opacity: 0.4; cursor: default; }
+.sf-bg-color-panel {
+    display: flex; flex-direction: column; gap: 2px;
+    padding-top: 2px;
+}
+.sf-bg-color-panel[hidden] { display: none !important; }
 
 /* ---- 奶油 ins 风音乐播放器 ---- */
 .sf-mu-card {
