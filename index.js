@@ -29,14 +29,14 @@
             note: '<svg class="sf-svg" viewBox="0 0 24 24" style="width:20px;height:20px;"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'
         };
 
-        // Meting 播放与歌单解析节点
+        // Meting 播放与歌单解析节点（优先使用支持黑胶/VIP解析的活跃公益节点）
         const METING_APIS = [
-            'https://api.injahow.cn/meting/',
-            'https://api.i-meto.com/meting/api',
+            'https://v.iarc.top/',
+            'https://api.mizore.cn/meting/api.php',
+            'https://api.wuenci.com/meting/api/',
             'https://api.qijieya.cn/meting/',
-            'https://meting.imlam.com/api',
-            'https://api.amarea.cn/meting/',
-            'https://api.moeyao.cn/meting/'
+            'https://api.injahow.cn/meting/',
+            'https://api.i-meto.com/meting/api'
         ];
 
         const DEFAULTS = {
@@ -663,23 +663,24 @@
         async function searchSongsMultiSource(keyword) {
             const q = encodeURIComponent(keyword);
 
-            // 源 1：GDStudio 音乐聚合接口（CORS 友好，自动批量补全专辑封面）
-            try {
-                const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=search&source=netease&name=${q}&count=15&pages=1`, 7000);
-                const arr = await res.json();
-                if (Array.isArray(arr) && arr.length) {
-                    const list = arr.map(it => makeTrackObj({
-                        title: it.name,
-                        artist: Array.isArray(it.artist) ? it.artist.join(' / ') : it.artist,
-                        neteaseId: it.id,
-                        picId: it.pic_id || '',
-                        source: it.source || 'netease'
-                    }));
-                    // 并发批量补全专辑封面
-                    await enrichCoversBatch(list);
-                    return list;
-                }
-            } catch {}
+            // 源 1：GDStudio 多平台聚合接口（依次尝试 netease / kuwo / joox）
+            for (const srcName of ['netease', 'kuwo', 'joox']) {
+                try {
+                    const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=search&source=${srcName}&name=${q}&count=15&pages=1`, 7000);
+                    const arr = await res.json();
+                    if (Array.isArray(arr) && arr.length) {
+                        const list = arr.map(it => makeTrackObj({
+                            title: it.name,
+                            artist: Array.isArray(it.artist) ? it.artist.join(' / ') : it.artist,
+                            neteaseId: it.id,
+                            picId: it.pic_id || '',
+                            source: it.source || srcName
+                        }));
+                        if (srcName === 'netease') await enrichCoversBatch(list);
+                        return list;
+                    }
+                } catch {}
+            }
 
             // 源 2：NetStart 网易云 CloudSearch 接口
             try {
@@ -733,7 +734,28 @@
             throw new Error('所有搜歌节点均无响应，请检查网络或改用链接/本地音频');
         }
 
-        // 解析可播放音源（依次尝试 GDStudio -> Meting -> 网易云外链）
+        // 跨平台匹配可播放直链（当网易云受限或 VIP 无法播放时自动换源到酷我/JOOX）
+        async function resolveCrossPlatformUrl(track) {
+            const kw = `${track.title || ''} ${track.artist || ''}`.trim();
+            if (!kw) return '';
+            for (const altSrc of ['kuwo', 'joox']) {
+                if (track.source === altSrc) continue;
+                try {
+                    const sRes = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=search&source=${altSrc}&name=${encodeURIComponent(kw)}&count=3&pages=1`, 6500);
+                    const arr = await sRes.json();
+                    const hit = Array.isArray(arr) ? arr[0] : null;
+                    if (!hit?.id) continue;
+                    const uRes = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=url&source=${altSrc}&id=${encodeURIComponent(hit.id)}&br=320`, 6500);
+                    const uData = await uRes.json();
+                    if (uData?.url && /^https?:\/\//i.test(uData.url)) {
+                        return uData.url.replace(/^http:/, 'https:');
+                    }
+                } catch {}
+            }
+            return '';
+        }
+
+        // 解析可播放音源（依次尝试 GDStudio -> Meting 公益节点 -> 跨平台酷我/JOOX 解灰 -> 网易云外链）
         async function resolvePlayableUrl(track, attempt = 0) {
             if (!track.neteaseId) return track.url || '';
 
@@ -745,7 +767,7 @@
                 } catch {}
             }
 
-            if (attempt <= 1) {
+            if (attempt <= 1 && (track.source || 'netease') === 'netease') {
                 try {
                     const res = await metingFetch('song', track.neteaseId);
                     const first = Array.isArray(res) ? res[0] : res;
@@ -755,6 +777,11 @@
                         return first.url;
                     }
                 } catch {}
+            }
+
+            if (attempt <= 2) {
+                const altUrl = await resolveCrossPlatformUrl(track);
+                if (altUrl) return altUrl;
             }
 
             return `https://music.163.com/song/media/outer/url?id=${track.neteaseId}.mp3`;
@@ -1045,7 +1072,7 @@
         });
         audio.addEventListener('error', async () => {
             const track = musicState.list[musicState.idx];
-            if (track?.neteaseId && retryStep < 2) {
+            if (track?.neteaseId && retryStep < 3) {
                 retryStep++;
                 activeMetingIdx = (activeMetingIdx + 1) % METING_APIS.length;
                 const nextUrl = await resolvePlayableUrl(track, retryStep);
