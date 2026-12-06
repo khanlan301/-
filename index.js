@@ -500,27 +500,27 @@
         function cancelTurn() { if (!turning) return; const cur = turning; turning = null; cur.cancel?.(); cur.layer?.remove(); resetChatTransform(); cur.rollback?.(); }
         function finishTurnImmediate() { if (!turning) return; const cur = turning; turning = null; cur.cancel?.(); cur.rollback = null; cur.layer?.remove(); resetChatTransform(); if (pendingSyncAfterTurn) { pendingSyncAfterTurn = false; schedule(); } }
         function stripIdsFast(el) { if (el.hasAttribute('id')) el.removeAttribute('id'); el.querySelectorAll('[id]').forEach(n => n.removeAttribute('id')); }
-        function getSanitizedBlockClone(sourceMes) {
+        function getSanitizedBlockClone(sourceMes, slot = 'front') {
             const srcBlock = getViewport(sourceMes); if (!srcBlock) return null;
-            // 同章直接复用已清洗节点，彻底消除每次翻页重复 cloneNode 带来的 GC 卡顿
-            if (messageTemplateCache && messageTemplateCache.source === sourceMes) return messageTemplateCache.clone;
-            const cBlock = srcBlock.cloneNode(true);
-            cBlock.querySelectorAll('script, iframe, video, audio, object, embed, .mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content').forEach(n => n.remove());
-            stripIdsFast(cBlock); cBlock.scrollLeft = 0;
-            messageTemplateCache = { source: sourceMes, clone: cBlock };
-            return cBlock;
+            // 同章复用已清洗节点（正面 + 背面各缓存 1 份），翻页零重复 cloneNode
+            if (!messageTemplateCache || messageTemplateCache.source !== sourceMes) {
+                const cBlock = srcBlock.cloneNode(true);
+                cBlock.querySelectorAll('script, iframe, video, audio, object, embed, .mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content').forEach(n => n.remove());
+                stripIdsFast(cBlock); cBlock.scrollLeft = 0;
+                messageTemplateCache = { source: sourceMes, front: cBlock, back: null };
+            }
+            if (slot === 'back') {
+                if (!messageTemplateCache.back) messageTemplateCache.back = messageTemplateCache.front.cloneNode(true);
+                return messageTemplateCache.back;
+            }
+            return messageTemplateCache.front;
         }
-        function snapshot(cachedColW = 0, cachedScrollLeft = -1) {
-            const srcVp = getViewport(); if (!srcVp || !active) return null;
-            const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0; if (!colW) return null;
-            const exactScroll = cachedScrollLeft >= 0 ? Math.round(cachedScrollLeft) : Math.round(srcVp.scrollLeft || (page * (colW + 40)));
-            const layer = document.createElement('div'); layer.className = 'sf-turn-layer';
-            const leaf = document.createElement('div'); leaf.className = 'sf-paper-leaf';
+        function buildChatClone(colW, exactScroll, slot = 'front') {
             const cloneChat = document.createElement('div'); cloneChat.className = 'sf-chat-clone';
             const hClone = header.cloneNode(true); hClone.className = 'sf-header-clone';
             hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone'); hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone'); stripIdsFast(hClone);
             const mClone = document.createElement('div'); mClone.className = active.className;
-            const cBlock = getSanitizedBlockClone(active);
+            const cBlock = getSanitizedBlockClone(active, slot);
             if (cBlock) {
                 const colStr = `${colW}px`;
                 if (cBlock.style.getPropertyValue('--sf-vp-w') !== colStr) cBlock.style.setProperty('--sf-vp-w', colStr);
@@ -534,8 +534,19 @@
                 mClone.appendChild(cBlock);
             }
             const fClone = footer.cloneNode(true); fClone.className = 'sf-footer-clone'; fClone.querySelector('#sf-scroll-nav, .sf-scroll-nav')?.remove(); stripIdsFast(fClone);
-            cloneChat.append(hClone, mClone, fClone); leaf.append(cloneChat); layer.append(leaf); sheld.appendChild(layer);
-            return { layer, leaf };
+            cloneChat.append(hClone, mClone, fClone);
+            return cloneChat;
+        }
+        function snapshot(cachedColW = 0, cachedScrollLeft = -1, needBack = false) {
+            const srcVp = getViewport(); if (!srcVp || !active) return null;
+            const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0; if (!colW) return null;
+            const exactScroll = cachedScrollLeft >= 0 ? Math.round(cachedScrollLeft) : Math.round(srcVp.scrollLeft || (page * (colW + 40)));
+            const layer = document.createElement('div'); layer.className = 'sf-turn-layer';
+            const leaf = document.createElement('div'); leaf.className = 'sf-paper-leaf';
+            leaf.append(buildChatClone(colW, exactScroll, 'front'));
+            layer.append(leaf); sheld.appendChild(layer);
+            const backClone = needBack ? buildChatClone(colW, exactScroll, 'back') : null;
+            return { layer, leaf, backClone };
         }
         function turn(dir, interactive = false) {
             if (!enabled) return false;
@@ -557,7 +568,8 @@
                 const list = messages(); nextChap = list[list.indexOf(active) + dir] || null;
                 if (!nextChap) { if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页'); return false; }
             }
-            const original = { active, page }, noAnim = mode === 'none', before = !noAnim ? snapshot(colW, curScroll) : null;
+            const original = { active, page }, noAnim = mode === 'none';
+            const before = !noAnim ? snapshot(colW, curScroll, mode === 'curl') : null;
             if (sameCh) {
                 page = Math.max(0, Math.min(page + dir, tp - 1));
                 if (v && colW > 0) v.scrollLeft = page * (colW + 40);
@@ -570,26 +582,48 @@
             document.body.classList.add('sf-turning');
             let paint;
             if (mode === 'curl') {
-                // 纯 GPU 整数像素同步平移：消除 clip-path 与 transform 跨线程 1 帧错位重影，收尾平滑消散无左边缘黑条
+                // 纯 GPU 整数像素合成：正面遮罩 + 不透明纸背镜像文字 + 立体高光折痕阴影，零重影零左边缘残影
                 const mask = document.createElement('div'); mask.className = 'sf-curl-mask';
                 before.leaf.before(mask); mask.append(before.leaf);
+
+                const flapOuter = document.createElement('div'); flapOuter.className = 'sf-curl-flap-outer';
+                const flapInner = document.createElement('div'); flapInner.className = 'sf-curl-flap-inner';
+                const backPaper = document.createElement('div'); backPaper.className = 'sf-curl-back-paper';
+                const backContent = document.createElement('div'); backContent.className = 'sf-curl-back-content';
+                if (before.backClone) backContent.append(before.backClone);
+                const backSheen = document.createElement('div'); backSheen.className = 'sf-curl-back-sheen';
+                flapInner.append(backPaper, backContent, backSheen);
+                flapOuter.append(flapInner);
+                before.layer.append(flapOuter);
+
                 const fold = document.createElement('div'); fold.className = 'sf-curl-fold';
-                fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
+                fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-shadow"></div>';
                 before.layer.append(fold);
-                const [backShadow, flap, castShadow] = fold.children, maxFlap = Math.min(155, w * 0.30);
+                const [backShadow, castShadow] = fold.children, maxFlap = Math.min(176, w * 0.36);
+
                 paint = eased => {
                     const c = Math.max(0, Math.min(1, eased)), x = Math.round(w * (dir > 0 ? 1 - c : c));
                     const shift = dir > 0 ? x - w : x;
                     mask.style.transform = `translate3d(${shift}px, 0, 0)`;
                     before.leaf.style.transform = `translate3d(${-shift}px, 0, 0)`;
+
                     const arch = Math.sin(Math.PI * c);
-                    const foldOp = c <= 0.008 || c >= 0.992 ? 0 : Math.pow(arch, 1.15);
+                    const flapW = Math.round(Math.max(0, Math.min(x * 0.56, (w - x) * 0.56, maxFlap * Math.pow(arch, 0.82))));
+                    const visible = c > 0.006 && c < 0.994 && flapW >= 2;
+                    if (visible) {
+                        flapOuter.style.opacity = '1';
+                        flapOuter.style.transform = `translate3d(${x - w}px, 0, 0)`;
+                        flapInner.style.transform = `translate3d(${w - flapW}px, 0, 0)`;
+                        backContent.style.transform = `translate3d(${x + flapW}px, 0, 0) scaleX(-1)`;
+                        backSheen.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
+                    } else {
+                        flapOuter.style.opacity = '0';
+                    }
+                    const foldOp = visible ? Math.pow(arch, 1.05) : 0;
                     fold.style.opacity = foldOp.toFixed(3);
                     fold.style.transform = `translate3d(${x}px, 0, 0)`;
-                    const flapW = Math.round(Math.max(0, Math.min(x * 0.45, (w - x) * 0.45, maxFlap * Math.pow(arch, 1.1))));
-                    flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
                     backShadow.style.transform = `translate3d(${-flapW}px, 0, 0)`;
-                    const shade = Math.min(1, Math.pow(arch, 1.35) * 1.15).toFixed(3);
+                    const shade = Math.min(1, Math.pow(arch, 1.2) * 1.15).toFixed(3);
                     backShadow.style.opacity = shade; castShadow.style.opacity = shade;
                 };
             } else {
@@ -607,9 +641,9 @@
             const cleanupTurn = () => { resetChatTransform(); before.layer.remove(); if (turning === cur) turning = null; if (pendingSyncAfterTurn) { pendingSyncAfterTurn = false; schedule(); } };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
-            const dur = mode === 'curl' ? 350 : 280;
-            const easeTap = t => 1 - Math.pow(1 - t, 2.6);
-            const easeRelease = t => 1 - Math.pow(1 - t, 2.3);
+            const dur = mode === 'curl' ? 380 : 280;
+            const easeTap = t => 1 - Math.pow(1 - t, 2.75);
+            const easeRelease = t => 1 - Math.pow(1 - t, 2.35);
             if (interactive) {
                 cur.rollback = () => { if (original.active?.isConnected) { selectMessage(original.active, false); page = original.page; layout(); } };
                 cur.dragTo = paint;
