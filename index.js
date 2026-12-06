@@ -1405,6 +1405,7 @@
         }
 
         function resetChatTransform() {
+            document.body.classList.remove('sf-turning');
             chat.style.removeProperty('transform');
             chat.style.removeProperty('box-shadow');
             chat.style.removeProperty('z-index');
@@ -1668,87 +1669,48 @@
             cur.rollback?.();
         }
 
-        function sanitizeCloneTree(root, stripAllIds = false) {
-            root.querySelectorAll('script').forEach(s => s.remove());
-            for (const n of [root, ...root.querySelectorAll('*')]) {
-                if (stripAllIds) {
-                    n.removeAttribute('id');
-                } else {
-                    const id = n.getAttribute('id');
-                    if (id && (id.startsWith('sf-') || id === 'show_more_messages')) n.removeAttribute('id');
-                }
-                for (const a of [...n.attributes]) {
-                    if (a.name.startsWith('on')) n.removeAttribute(a.name);
-                }
+        function finishTurnImmediate() {
+            if (!turning) return;
+            const cur = turning;
+            turning = null;
+            cur.cancel?.();
+            cur.rollback = null;
+            cur.layer?.remove();
+            resetChatTransform();
+            if (pendingSyncAfterTurn) {
+                pendingSyncAfterTurn = false;
+                schedule();
             }
         }
 
-        function buildMediaSnapshot(origEl) {
-            const r = origEl.getBoundingClientRect();
-            const cs = window.getComputedStyle(origEl);
-            const holder = document.createElement('div');
-            holder.className = 'sf-media-snap';
-            holder.style.display = cs.display === 'inline' ? 'inline-block' : cs.display;
-            holder.style.width = `${Math.max(0, r.width)}px`;
-            holder.style.height = `${Math.max(0, r.height)}px`;
-            holder.style.margin = cs.margin;
-            holder.style.borderRadius = cs.borderRadius;
-            holder.style.border = cs.border;
-            holder.style.verticalAlign = cs.verticalAlign;
-            holder.style.overflow = 'hidden';
-            holder.style.boxSizing = 'border-box';
-
-            if (origEl.tagName === 'IFRAME') {
-                try {
-                    const doc = origEl.contentDocument;
-                    if (doc && doc.body) {
-                        const sr = holder.attachShadow({ mode: 'open' });
-                        const docCs = doc.defaultView?.getComputedStyle(doc.documentElement);
-                        const bodyCs = doc.defaultView?.getComputedStyle(doc.body);
-                        const baseStyle = document.createElement('style');
-                        baseStyle.textContent = `:host{contain:content;background:${bodyCs?.backgroundColor || docCs?.backgroundColor || 'transparent'};color:${bodyCs?.color || 'inherit'};font:${bodyCs?.font || 'inherit'};}`;
-                        sr.appendChild(baseStyle);
-
-                        doc.querySelectorAll('style, link[rel="stylesheet"]').forEach(st => {
-                            sr.appendChild(st.cloneNode(true));
-                        });
-
-                        const wrap = document.createElement('div');
-                        const sx = doc.documentElement.scrollLeft || doc.body.scrollLeft || 0;
-                        const sy = doc.documentElement.scrollTop || doc.body.scrollTop || 0;
-                        wrap.style.cssText = `width:100%;min-height:100%;margin:${bodyCs?.margin || '0'};padding:${bodyCs?.padding || '0'};box-sizing:border-box;transform:translate3d(${-sx}px,${-sy}px,0);`;
-                        for (const ch of doc.body.childNodes) {
-                            if (ch.nodeName === 'SCRIPT' || ch.nodeName === 'STYLE') continue;
-                            wrap.appendChild(ch.cloneNode(true));
-                        }
-                        wrap.querySelectorAll('script, iframe').forEach(el => el.remove());
-                        for (const n of wrap.querySelectorAll('*')) {
-                            for (const a of [...n.attributes]) if (a.name.startsWith('on')) n.removeAttribute(a.name);
-                        }
-                        sr.appendChild(wrap);
-                    }
-                } catch {}
-            } else if (origEl.tagName === 'CANVAS') {
-                try {
-                    const cv = document.createElement('canvas');
-                    cv.width = origEl.width || Math.max(1, Math.round(r.width));
-                    cv.height = origEl.height || Math.max(1, Math.round(r.height));
-                    cv.style.cssText = 'width:100%;height:100%;display:block;';
-                    cv.getContext('2d')?.drawImage(origEl, 0, 0);
-                    holder.appendChild(cv);
-                } catch {}
-            }
-            return holder;
+        function stripIdsFast(el) {
+            if (el.hasAttribute('id')) el.removeAttribute('id');
+            const withIds = el.querySelectorAll('[id]');
+            for (let i = 0; i < withIds.length; i++) withIds[i].removeAttribute('id');
         }
 
-        function snapshot() {
+        function getSanitizedBlockClone(sourceMes) {
+            const srcBlock = getViewport(sourceMes);
+            if (!srcBlock) return null;
+            if (messageTemplateCache && messageTemplateCache.source === sourceMes) {
+                return messageTemplateCache.clone.cloneNode(true);
+            }
+            const cBlock = srcBlock.cloneNode(true);
+            const heavy = cBlock.querySelectorAll('script, iframe, video, audio, object, embed, .mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content');
+            for (let i = 0; i < heavy.length; i++) heavy[i].remove();
+            stripIdsFast(cBlock);
+            cBlock.scrollLeft = 0;
+            messageTemplateCache = { source: sourceMes, clone: cBlock };
+            return cBlock.cloneNode(true);
+        }
+
+        function snapshot(cachedColW = 0) {
             const srcVp = getViewport();
             if (!srcVp || !active) return null;
-            const rect = chat.getBoundingClientRect();
-            if (!rect.width || !rect.height) return null;
-
-            const colW = getExactColWidth() || srcVp.clientWidth || 0;
-            const offsetPx = page * (colW + 40);
+            const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0;
+            if (!colW) return null;
+            // 直接对齐真实视口当前的 scrollLeft，确保快照与真实页文字 0 像素偏差，消除页边残影
+            const exactScroll = Math.round(srcVp.scrollLeft || (page * (colW + 40)));
 
             const layer = document.createElement('div');
             layer.className = 'sf-turn-layer';
@@ -1761,30 +1723,31 @@
             hClone.className = 'sf-header-clone';
             hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone');
             hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone');
-            sanitizeCloneTree(hClone, true);
+            stripIdsFast(hClone);
 
-            const liveMedia = [...active.querySelectorAll('iframe, canvas, video, object, embed')];
-            const mClone = active.cloneNode(true);
-            const cloneMedia = [...mClone.querySelectorAll('iframe, canvas, video, object, embed')];
-            cloneMedia.forEach((cNode, idx) => {
-                const orig = liveMedia[idx];
-                if (orig) cNode.replaceWith(buildMediaSnapshot(orig));
-                else cNode.remove();
-            });
-            // 保留正文内部正则与前端卡片的 id，使内联 <style>#id 样式在翻页期间完全生效不闪烁
-            sanitizeCloneTree(mClone, false);
-
-            const cVp = mClone.querySelector('.mes_block');
-            const cText = mClone.querySelector('.mes_block > .mes_text');
-            if (cVp) cVp.scrollLeft = 0;
-            if (cText && offsetPx > 0) {
-                cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
+            const mClone = document.createElement('div');
+            mClone.className = active.className;
+            const cBlock = getSanitizedBlockClone(active);
+            if (cBlock) {
+                const colStr = `${colW}px`;
+                cBlock.style.setProperty('--sf-vp-w', colStr);
+                cBlock.scrollLeft = 0;
+                const cText = cBlock.querySelector('.mes_text');
+                if (cText) {
+                    cText.style.setProperty('--sf-col-w', colStr);
+                    if (exactScroll > 0) {
+                        cText.style.setProperty('transform', `translate3d(${-exactScroll}px, 0, 0)`, 'important');
+                    } else {
+                        cText.style.removeProperty('transform');
+                    }
+                }
+                mClone.appendChild(cBlock);
             }
 
             const fClone = footer.cloneNode(true);
             fClone.className = 'sf-footer-clone';
             fClone.querySelector('#sf-scroll-nav, .sf-scroll-nav')?.remove();
-            sanitizeCloneTree(fClone, true);
+            stripIdsFast(fClone);
 
             cloneChat.append(hClone, mClone, fClone);
             leaf.append(cloneChat);
@@ -1794,7 +1757,12 @@
         }
 
         function turn(dir, interactive = false) {
-            if (!enabled || turning) return false;
+            if (!enabled) return false;
+            // 连续快速翻页时无缝收尾上一页动画并立刻开启下一页，不再吞掉点击
+            if (turning) {
+                if (interactive) return false;
+                finishTurnImmediate();
+            }
             if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
             clearFollowNewMessage();
 
@@ -1813,7 +1781,9 @@
                 return true;
             }
 
-            const tp = totalPagesOf();
+            const colW = getExactColWidth();
+            const v = getViewport();
+            const tp = v && colW ? Math.max(1, Math.ceil((v.scrollWidth + 32) / (colW + 40))) : totalPagesOf();
             const sameCh = page + dir >= 0 && page + dir < tp;
             if (!sameCh && !list[curIdx + dir]) {
                 if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
@@ -1822,43 +1792,49 @@
 
             const original = { active, page };
             const noAnim = mode === 'none';
-            const before = !noAnim ? snapshot() : null;
 
-            // 真实 #chat 直接切换到目标页作为底层/入场实况层，动画结束零节点切换、零重绘闪烁
+            // 统一单快照 + 真实 #chat 作为实况目标层：所有模式、正反双向均只需 1 次克隆，结束零闪烁
+            const before = !noAnim ? snapshot(colW) : null;
+
             if (sameCh) { page += dir; layout(); }
             else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
 
             if (noAnim || !before) { before?.layer.remove(); return true; }
+
+            document.body.classList.add('sf-turning');
+            const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+            const snapPx = val => Math.round(val * dpr) / dpr;
 
             let paint;
             const w = before.layer.clientWidth || chat.clientWidth || window.innerWidth;
             const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
 
             if (mode === 'curl') {
-                const mask = document.createElement('div');
-                mask.className = 'sf-curl-mask';
-                before.leaf.before(mask);
-                mask.append(before.leaf);
-
+                // 单层 clip-path 原子裁切：旧页文字纹丝不动，彻底消除双层反向平移导致的页边重影与抖动
                 const fold = document.createElement('div');
                 fold.className = 'sf-curl-fold';
                 fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
                 before.layer.append(fold);
                 const [backShadow, flap, castShadow] = fold.children;
-                const maxFlap = Math.min(180, w * 0.34);
+                const maxFlap = Math.min(185, w * 0.34);
 
                 paint = eased => {
                     const c = Math.max(0, Math.min(1, eased));
-                    const x = w * (dir > 0 ? 1 - c : c);
-                    const shift = dir > 0 ? x - w : x;
-                    mask.style.transform = `translate3d(${shift.toFixed(2)}px,0,0)`;
-                    before.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
+                    const x = snapPx(w * (dir > 0 ? 1 - c : c));
+                    if (dir > 0) {
+                        const rightClip = Math.max(0, snapPx(w - x));
+                        before.leaf.style.clipPath = `inset(0 ${rightClip}px 0 0)`;
+                    } else {
+                        const leftClip = Math.max(0, x);
+                        before.leaf.style.clipPath = `inset(0 0 0 ${leftClip}px)`;
+                    }
                     const arch = Math.sin(Math.PI * c);
-                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : '1';
-                    fold.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
-                    const flapW = Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.75)));
+                    const edgeFade = Math.min(1, c * 12, (1 - c) * 12);
+                    fold.style.opacity = (edgeFade <= 0.01 ? 0 : edgeFade).toFixed(3);
+                    fold.style.transform = `translate3d(${x}px, 0, 0)`;
+                    const flapW = snapPx(Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.68))));
                     flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
-                    backShadow.style.transform = `translate3d(${(-flapW).toFixed(2)}px,0,0)`;
+                    backShadow.style.transform = `translate3d(${-flapW}px, 0, 0)`;
                     const shade = Math.min(1, arch * 1.35).toFixed(3);
                     backShadow.style.opacity = shade;
                     castShadow.style.opacity = shade;
@@ -1866,7 +1842,10 @@
             } else {
                 const vertical = mode === 'vertical';
                 const dist = vertical ? h : w;
-                const mv = a => vertical ? `translate3d(0,${a.toFixed(2)}px,0)` : `translate3d(${a.toFixed(2)}px,0,0)`;
+                const mv = a => {
+                    const s = snapPx(a);
+                    return vertical ? `translate3d(0,${s}px,0)` : `translate3d(${s}px,0,0)`;
+                };
 
                 if (mode === 'cover') {
                     if (dir > 0) {
@@ -1878,7 +1857,7 @@
                     } else {
                         before.layer.classList.add('is-under');
                         chat.style.setProperty('z-index', '5', 'important');
-                        chat.style.setProperty('box-shadow', '6px 0 24px rgba(0, 0, 0, 0.16)', 'important');
+                        chat.style.setProperty('box-shadow', '6px 0 22px rgba(0, 0, 0, 0.14)', 'important');
                         paint = e => {
                             const c = Math.max(0, Math.min(1, e));
                             chat.style.setProperty('transform', mv((c - 1) * dist), 'important');
@@ -1889,14 +1868,15 @@
                     chat.style.setProperty('z-index', '5', 'important');
                     paint = e => {
                         const c = Math.max(0, Math.min(1, e));
-                        before.leaf.style.transform = mv(-dir * c * dist);
-                        chat.style.setProperty('transform', mv(dir * (1 - c) * dist), 'important');
+                        const shift = snapPx(dir * c * dist);
+                        before.leaf.style.transform = mv(-shift);
+                        chat.style.setProperty('transform', mv(dir * dist - shift), 'important');
                     };
                 }
             }
 
             let rafId = 0;
-            const cleanup = () => {
+            const cleanupTurn = () => {
                 resetChatTransform();
                 before.layer.remove();
                 if (turning === cur) turning = null;
@@ -1907,44 +1887,60 @@
             };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
-            const started = performance.now();
-            const dur = mode === 'curl' ? 300 : 250;
-
-            function render(now) {
-                const t = Math.min(1, (now - started) / dur);
-                paint(1 - Math.pow(1 - t, 3.2));
-                if (t < 1) rafId = requestAnimationFrame(render);
-                else cleanup();
-            }
+            const dur = mode === 'curl' ? 440 : 350;
+            // 标准三次贝塞尔缓动 cubic-bezier(0.30, 0.08, 0.22, 1.0)：起势轻抬、中段顺滑扫过、落页柔和
+            const easeTap = t => {
+                if (t <= 0) return 0;
+                if (t >= 1) return 1;
+                let u = t;
+                for (let i = 0; i < 5; i++) {
+                    const x = ((1 - 3 * 0.22 + 3 * 0.30) * u + (3 * 0.22 - 6 * 0.30)) * u * u + 3 * 0.30 * u;
+                    const dx = (3 * (1 - 3 * 0.22 + 3 * 0.30) * u + 2 * (3 * 0.22 - 6 * 0.30)) * u + 3 * 0.30;
+                    if (Math.abs(dx) < 1e-5) break;
+                    u = Math.max(0, Math.min(1, u - (x - t) / dx));
+                }
+                return ((1 - 3 * 1.0 + 3 * 0.08) * u + (3 * 1.0 - 6 * 0.08)) * u * u + 3 * 0.08 * u;
+            };
+            // 拖动松手延续手指初速度，使用舒缓的减速曲线
+            const easeRelease = t => 1 - Math.pow(1 - t, 2.4);
 
             if (interactive) {
                 cur.rollback = () => {
-                    if (original.active?.isConnected) {
-                        selectMessage(original.active, false);
-                        page = original.page;
-                        layout();
-                    }
+                    if (original.active?.isConnected) { selectMessage(original.active, false); page = original.page; layout(); }
                 };
                 cur.dragTo = paint;
-                cur.finish = (from, commit) => {
+                cur.finish = (from, commit, velocity = 0) => {
                     const targetVal = commit ? 1 : 0;
-                    const fDur = Math.max(110, Math.round(120 + 140 * Math.abs(targetVal - from)));
-                    const begin = performance.now();
+                    const remain = Math.abs(targetVal - from);
+                    const speedBoost = Math.min(0.32, Math.max(0, velocity) * 0.2);
+                    const fDur = Math.max(150, Math.round((150 + 230 * remain) * (1 - speedBoost)));
+                    let begin = 0;
                     const step = now => {
+                        if (!begin) begin = now;
                         const t = Math.min(1, (now - begin) / fDur);
-                        paint(from + (targetVal - from) * (1 - Math.pow(1 - t, 3)));
+                        paint(from + (targetVal - from) * easeRelease(t));
                         if (t < 1) rafId = requestAnimationFrame(step);
                         else {
                             if (!commit) cur.rollback?.();
                             cur.rollback = null;
-                            cleanup();
+                            cleanupTurn();
                         }
                     };
                     rafId = requestAnimationFrame(step);
                 };
                 paint(0);
             } else {
-                render(started);
+                // 在下一帧 rAF 正式启动计时，避免快照与排版耗时占用首帧导致跳帧卡顿
+                paint(0);
+                let started = 0;
+                const render = now => {
+                    if (!started) started = now;
+                    const t = Math.min(1, (now - started) / dur);
+                    paint(easeTap(t));
+                    if (t < 1) rafId = requestAnimationFrame(render);
+                    else cleanupTurn();
+                };
+                rafId = requestAnimationFrame(render);
             }
             return true;
         }
@@ -2624,15 +2620,18 @@
         chat.addEventListener('pointerdown', e => {
             if (!enabled || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
             if (settings.flipMode === 'scroll') return;
-            if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 60) return;
+            if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 420) return;
             if (isInsideScrollableCard(e.target)) return;
-            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-info-btn')) return;
+            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-header') || e.target.closest('#sf-footer')) return;
             const rect = chat.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
+            const vertical = settings.flipMode === 'vertical';
             drag = {
-                id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX,
+                id: e.pointerId, x: e.clientX, y: e.clientY,
+                lastPos: vertical ? e.clientY : e.clientX,
                 lastTime: performance.now(), velocity: 0,
-                width: Math.max(200, rect.width * 0.82), val: 0, dir: 0,
+                span: vertical ? Math.max(220, rect.height * 0.72) : Math.max(200, rect.width * 0.82),
+                vertical, val: 0, dir: 0,
                 noAnim: settings.flipMode === 'none'
             };
         });
@@ -2640,34 +2639,45 @@
         chat.addEventListener('pointermove', e => {
             if (!drag || drag.id !== e.pointerId) return;
             const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+            const primary = drag.vertical ? dy : dx;
+            const cross = drag.vertical ? dx : dy;
             if (!drag.dir) {
-                if (Math.abs(dy) > Math.abs(dx) * 1.8 && Math.abs(dy) > 22) { drag = null; return; }
-                if (Math.abs(dx) < 10) return;
-                drag.dir = dx < 0 ? 1 : -1;
+                if (Math.abs(cross) > Math.abs(primary) * 1.6 && Math.abs(cross) > 20) { drag = null; return; }
+                if (Math.abs(primary) < 10) return;
+                drag.dir = primary < 0 ? 1 : -1;
                 window.getSelection?.()?.removeAllRanges();
                 if (!drag.noAnim) {
                     if (!turn(drag.dir, true) || !turning?.dragTo) { drag = null; return; }
                 }
                 try { chat.setPointerCapture(e.pointerId); } catch {}
             }
+            const curPos = drag.vertical ? e.clientY : e.clientX;
             const now = performance.now(), dt = now - drag.lastTime;
             if (dt > 4) {
-                drag.velocity = -(e.clientX - drag.lastX) * drag.dir / dt;
-                drag.lastX = e.clientX; drag.lastTime = now;
+                const instV = -(curPos - drag.lastPos) * drag.dir / dt;
+                drag.velocity = drag.velocity * 0.35 + instV * 0.65;
+                drag.lastPos = curPos; drag.lastTime = now;
             }
-            drag.val = Math.max(0, Math.min(1, -dx * drag.dir / drag.width));
-            turning?.dragTo?.(drag.val);
+            drag.val = Math.max(0, Math.min(1, -primary * drag.dir / drag.span));
+            if (!drag.raf) {
+                drag.raf = requestAnimationFrame(() => {
+                    if (!drag) return;
+                    drag.raf = 0;
+                    turning?.dragTo?.(drag.val);
+                });
+            }
             if (e.cancelable) e.preventDefault();
         });
 
         function endDrag(e) {
             if (!drag || drag.id !== e.pointerId) return;
+            if (drag.raf) { cancelAnimationFrame(drag.raf); drag.raf = 0; }
             if (drag.dir) {
                 suppressTapUntil = performance.now() + 90;
-                const flick = performance.now() - drag.lastTime < 90 && drag.velocity >= 0.3 && drag.val >= 0.04;
-                const commit = e.type === 'pointerup' && (drag.val >= 0.18 || flick);
+                const flick = performance.now() - drag.lastTime < 100 && drag.velocity >= 0.24 && drag.val >= 0.03;
+                const commit = e.type === 'pointerup' && (drag.val >= 0.15 || flick);
                 if (drag.noAnim) { if (commit) turn(drag.dir, false); }
-                else turning?.finish?.(drag.val, commit);
+                else turning?.finish?.(drag.val, commit, drag.velocity);
             }
             drag = null;
         }
