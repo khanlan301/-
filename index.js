@@ -7,6 +7,7 @@
         if (!chat || !sheld || document.getElementById('sf-fab')) return;
 
         const STORAGE_KEY = 'st_folio_reader_v1';
+        const PROGRESS_KEY = 'st_folio_progress_v1';
         const MUSIC_KEY = 'st_folio_music_v1';
         const DB_NAME = 'st_folio_reader_assets';
         const DB_STORE = 'assets';
@@ -123,6 +124,43 @@
         let bgBusy = false;
 
         const saveSettings = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {} };
+        const getChatKey = () => {
+            try {
+                const c = window.SillyTavern?.getContext?.();
+                const id = c?.getCurrentChatId?.() || c?.chatId || c?.groupId || c?.characterId;
+                return id != null ? String(id) : 'default';
+            } catch { return 'default'; }
+        };
+        let progressSaveTimer = 0;
+        function saveReadProgress() {
+            if (!enabled || !active) return;
+            clearTimeout(progressSaveTimer);
+            progressSaveTimer = setTimeout(() => {
+                try {
+                    const map = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+                    const k = getChatKey();
+                    const v = getViewport(active);
+                    map[k] = {
+                        mesId: active.getAttribute('mesid'),
+                        page,
+                        scrollTop: v ? Math.round(v.scrollTop || 0) : 0,
+                        t: Date.now()
+                    };
+                    const keys = Object.keys(map);
+                    if (keys.length > 40) {
+                        keys.sort((a, b) => (map[a]?.t || 0) - (map[b]?.t || 0));
+                        for (let i = 0; i < keys.length - 40; i++) delete map[keys[i]];
+                    }
+                    localStorage.setItem(PROGRESS_KEY, JSON.stringify(map));
+                } catch {}
+            }, 220);
+        }
+        function loadReadProgress() {
+            try {
+                const map = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+                return map[getChatKey()] || null;
+            } catch { return null; }
+        }
         const messages = () => [...chat.querySelectorAll('.mes[mesid]')];
 
         function showToast(msg) {
@@ -1551,6 +1589,7 @@
             if (i >= 0) activeIndex = i;
             updateHeaderFooter(tp);
             syncBottomPos();
+            saveReadProgress();
         }
 
         let pendingFollowAfterId = null;
@@ -1712,33 +1751,81 @@
             const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
 
             if (mode === 'curl') {
-                const mask = document.createElement('div');
-                mask.className = 'sf-curl-mask';
-                before.leaf.before(mask);
-                mask.append(before.leaf);
+                // 斜角仿真卷页 + 背面镜像文字透印影子（双半平面遮罩 + 精确 2D 镜像反射矩阵，全程 GPU 合成）
+                const diag = Math.ceil(Math.hypot(w, h)) + 80;
+                const frontMask = document.createElement('div');
+                frontMask.className = 'sf-curl-mask';
+                const backMask = document.createElement('div');
+                backMask.className = 'sf-curl-mask';
+
+                const backLeaf = before.leaf.cloneNode(true);
+                backLeaf.classList.add('sf-curl-back-leaf');
+
+                if (dir > 0) {
+                    const mStyle = { left: `${-diag}px`, top: `${-diag}px`, width: `${diag}px`, height: `${diag * 2}px`, transformOrigin: '100% 50%' };
+                    Object.assign(frontMask.style, mStyle);
+                    Object.assign(backMask.style, mStyle);
+                    const lStyle = { left: `${diag}px`, top: `${diag}px`, right: 'auto', bottom: 'auto', width: `${w}px`, height: `${h}px`, transformOrigin: '0 0' };
+                    Object.assign(before.leaf.style, lStyle);
+                    Object.assign(backLeaf.style, lStyle);
+                } else {
+                    const mStyle = { left: '0px', top: `${-diag}px`, width: `${diag}px`, height: `${diag * 2}px`, transformOrigin: '0% 50%' };
+                    Object.assign(frontMask.style, mStyle);
+                    Object.assign(backMask.style, mStyle);
+                    const lStyle = { left: '0px', top: `${diag}px`, right: 'auto', bottom: 'auto', width: `${w}px`, height: `${h}px`, transformOrigin: '0 0' };
+                    Object.assign(before.leaf.style, lStyle);
+                    Object.assign(backLeaf.style, lStyle);
+                }
+
+                before.leaf.before(frontMask);
+                frontMask.append(before.leaf);
+                backMask.append(backLeaf);
+                before.layer.append(backMask);
 
                 const fold = document.createElement('div');
                 fold.className = 'sf-curl-fold';
-                fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
+                Object.assign(fold.style, { top: `${-diag}px`, height: `${diag * 2}px`, transformOrigin: '0 50%' });
+                fold.innerHTML = dir > 0
+                    ? '<div class="sf-curl-cast-shadow is-right"></div><div class="sf-curl-spine is-left"></div>'
+                    : '<div class="sf-curl-cast-shadow is-left"></div><div class="sf-curl-spine is-right"></div>';
                 before.layer.append(fold);
-                const [backShadow, flap, castShadow] = fold.children;
-                const maxFlap = Math.min(180, w * 0.34);
 
                 paint = eased => {
                     const c = Math.max(0, Math.min(1, eased));
-                    const x = w * (dir > 0 ? 1 - c : c);
-                    const shift = dir > 0 ? x - w : x;
-                    mask.style.transform = `translate3d(${shift.toFixed(2)}px,0,0)`;
-                    before.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
+                    // 倾角随翻页进度柔和收直（23° -> 11°），还原真实实体书斜角掀页手感
+                    const deg = 23 - 12 * c;
+                    const rad = deg * Math.PI / 180;
+                    const cosP = Math.cos(rad);
+                    const sinP = Math.sin(rad);
+                    const maxProj = w * cosP + h * sinP;
+
+                    let x0, y0, rotDeg;
+                    if (dir > 0) {
+                        const p = maxProj * (1 - c);
+                        x0 = p * cosP;
+                        y0 = p * sinP;
+                        rotDeg = deg;
+                    } else {
+                        const p = h * sinP - c * maxProj;
+                        x0 = -p * cosP;
+                        y0 = p * sinP;
+                        rotDeg = -deg;
+                    }
+
+                    const maskTf = `translate3d(${x0.toFixed(2)}px,${y0.toFixed(2)}px,0) rotate(${rotDeg.toFixed(3)}deg)`;
+                    const invRot = (-rotDeg).toFixed(3);
+                    const negTx = (-x0).toFixed(2);
+                    const negTy = (-y0).toFixed(2);
+
+                    frontMask.style.transform = maskTf;
+                    before.leaf.style.transform = `rotate(${invRot}deg) translate3d(${negTx}px,${negTy}px,0)`;
+
+                    backMask.style.transform = maskTf;
+                    backLeaf.style.transform = `scaleX(-1) rotate(${invRot}deg) translate3d(${negTx}px,${negTy}px,0)`;
+
                     const arch = Math.sin(Math.PI * c);
-                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : '1';
-                    fold.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
-                    const flapW = Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.75)));
-                    flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
-                    backShadow.style.transform = `translate3d(${(-flapW).toFixed(2)}px,0,0)`;
-                    const shade = Math.min(1, arch * 1.35).toFixed(3);
-                    backShadow.style.opacity = shade;
-                    castShadow.style.opacity = shade;
+                    fold.style.transform = maskTf;
+                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : Math.min(1, arch * 1.45).toFixed(3);
                 };
             } else {
                 const vertical = mode === 'vertical';
@@ -1785,7 +1872,7 @@
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
             const started = performance.now();
-            const dur = mode === 'curl' ? 270 : 220;
+            const dur = mode === 'curl' ? 340 : 220;
 
             function render(now) {
                 const t = Math.min(1, (now - started) / dur);
@@ -1873,7 +1960,23 @@
                 setBotBar(false);
                 syncStatusBarColor(true);
                 const list = messages();
-                if (!active || !list.includes(active)) activeIndex = Math.max(0, list.length - 1);
+                const savedProg = loadReadProgress();
+                let restored = false;
+                if ((!active || !list.includes(active)) && savedProg?.mesId != null) {
+                    const targetMes = list.find(m => m.getAttribute('mesid') === String(savedProg.mesId));
+                    if (targetMes) {
+                        activeIndex = list.indexOf(targetMes);
+                        selectMessage(targetMes, false);
+                        if (settings.flipMode === 'scroll') {
+                            const v = getViewport(targetMes);
+                            if (v && savedProg.scrollTop > 0) requestAnimationFrame(() => { v.scrollTop = savedProg.scrollTop; });
+                        } else if (Number.isInteger(savedProg.page) && savedProg.page > 0) {
+                            page = savedProg.page;
+                        }
+                        restored = true;
+                    }
+                }
+                if (!restored && (!active || !list.includes(active))) activeIndex = Math.max(0, list.length - 1);
                 sync();
                 requestAnimationFrame(layout);
             } else {
@@ -2326,6 +2429,7 @@
         scrollPrevBtn.addEventListener('click', e => { e.stopPropagation(); turn(-1); });
         scrollNextBtn.addEventListener('click', e => { e.stopPropagation(); turn(1); });
 
+        chat.addEventListener('dblclick', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.preventDefault(); });
         chat.addEventListener('touchstart', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
         chat.addEventListener('touchend', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
         function isInsideScrollableCard(target) {

@@ -368,10 +368,12 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     cursor: default !important;
 }
 .sf-curl-mask {
-    position: absolute; inset: 0; overflow: hidden;
+    position: absolute;
+    overflow: hidden;
     will-change: transform;
     contain: layout style paint;
     transform: translateZ(0);
+    pointer-events: none;
 }
 .sf-paper-leaf {
     position: absolute; inset: 0;
@@ -382,35 +384,68 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     transform: translateZ(0);
 }
 .sf-paper-leaf.sf-cover-leaf { box-shadow: 6px 0 24px rgba(0, 0, 0, 0.16); }
+/* 卷页背面纸张：显示当前页镜像文字透印影子 + 柔和纸背立体阴影 */
+.sf-paper-leaf.sf-curl-back-leaf {
+    background: var(--sf-curl-bg, var(--sf-paper, #e8edf2)) !important;
+    box-shadow: 0 0 26px rgba(0, 0, 0, 0.24), 0 0 6px rgba(0, 0, 0, 0.12) !important;
+}
+.sf-paper-leaf.sf-curl-back-leaf > .sf-chat-clone {
+    opacity: 0.34 !important;
+    background: transparent !important;
+}
+.sf-paper-leaf.sf-curl-back-leaf::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(0, 0, 0, 0.04) 55%, rgba(0, 0, 0, 0.10) 100%);
+    pointer-events: none;
+}
 .sf-curl-fold {
-    position: absolute; top: 0; bottom: 0; left: 0; width: 0;
-    pointer-events: none; will-change: transform, opacity;
+    position: absolute;
+    left: 0;
+    width: 0;
+    pointer-events: none;
+    will-change: transform, opacity;
     contain: layout style;
     transform: translateZ(0);
 }
-.sf-curl-back-shadow {
-    position: absolute; top: 0; bottom: 0; right: 0; width: 32px;
-    background: linear-gradient(to left, rgba(0,0,0,0.16), rgba(0,0,0,0.05) 48%, transparent);
-    will-change: transform, opacity;
+/* 折痕投射在底层下一页上的柔和阴影 */
+.sf-curl-cast-shadow {
+    position: absolute;
+    top: 0; bottom: 0;
+    pointer-events: none;
 }
-.sf-curl-flap {
-    position: absolute; top: 0; bottom: 0; right: 0; width: 100px;
-    transform-origin: right center;
-    background-color: var(--sf-curl-bg, var(--sf-paper, #e8edf2));
-    background-image: linear-gradient(
-        to right,
-        rgba(0,0,0,0.08) 0%,
-        rgba(255,255,255,0.22) 26%,
-        rgba(255,255,255,0.42) 58%,
-        rgba(0,0,0,0.04) 86%,
-        rgba(0,0,0,0.18) 100%
-    );
-    will-change: transform;
+.sf-curl-cast-shadow.is-right {
+    left: 0; width: 56px;
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.26) 0%, rgba(0, 0, 0, 0.10) 38%, rgba(0, 0, 0, 0.02) 72%, transparent 100%);
 }
-.sf-curl-shadow {
-    position: absolute; top: 0; bottom: 0; left: 0; width: 48px;
-    background: linear-gradient(to right, rgba(0,0,0,0.20), rgba(0,0,0,0.06) 46%, transparent);
-    will-change: opacity;
+.sf-curl-cast-shadow.is-left {
+    right: 0; width: 56px;
+    background: linear-gradient(to left, rgba(0, 0, 0, 0.26) 0%, rgba(0, 0, 0, 0.10) 38%, rgba(0, 0, 0, 0.02) 72%, transparent 100%);
+}
+/* 折痕圆柱脊线高光与暗部（叠加在卷起的纸背边缘） */
+.sf-curl-spine {
+    position: absolute;
+    top: 0; bottom: 0;
+    pointer-events: none;
+}
+.sf-curl-spine.is-left {
+    right: 0; width: 42px;
+    background: linear-gradient(to left,
+        rgba(0, 0, 0, 0.16) 0%,
+        rgba(255, 255, 255, 0.38) 22%,
+        rgba(255, 255, 255, 0.16) 52%,
+        rgba(0, 0, 0, 0.04) 80%,
+        transparent 100%);
+}
+.sf-curl-spine.is-right {
+    left: 0; width: 42px;
+    background: linear-gradient(to right,
+        rgba(0, 0, 0, 0.16) 0%,
+        rgba(255, 255, 255, 0.38) 22%,
+        rgba(255, 255, 255, 0.16) 52%,
+        rgba(0, 0, 0, 0.04) 80%,
+        transparent 100%);
 }
 
 /* ---- 顶栏与底栏稳定伸缩 ---- */
