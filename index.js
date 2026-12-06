@@ -1816,7 +1816,7 @@
                 fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
                 before.layer.append(fold);
                 const [backShadow, flap, castShadow] = fold.children;
-                const maxFlap = Math.min(150, w * 0.28);
+                const maxFlap = Math.min(185, w * 0.34);
 
                 paint = eased => {
                     const c = Math.max(0, Math.min(1, eased));
@@ -1829,13 +1829,13 @@
                         before.leaf.style.clipPath = `inset(0 0 0 ${leftClip}px)`;
                     }
                     const arch = Math.sin(Math.PI * c);
-                    const edgeFade = Math.min(1, c * 14, (1 - c) * 14);
+                    const edgeFade = Math.min(1, c * 12, (1 - c) * 12);
                     fold.style.opacity = (edgeFade <= 0.01 ? 0 : edgeFade).toFixed(3);
                     fold.style.transform = `translate3d(${x}px, 0, 0)`;
-                    const flapW = snapPx(Math.max(1, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.72))));
+                    const flapW = snapPx(Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.68))));
                     flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
                     backShadow.style.transform = `translate3d(${-flapW}px, 0, 0)`;
-                    const shade = Math.min(1, arch * 1.2).toFixed(3);
+                    const shade = Math.min(1, arch * 1.35).toFixed(3);
                     backShadow.style.opacity = shade;
                     castShadow.style.opacity = shade;
                 };
@@ -1887,8 +1887,22 @@
             };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
-            const dur = mode === 'curl' ? 280 : 230;
-            const easeOut = t => 1 - Math.pow(1 - t, 3.6);
+            const dur = mode === 'curl' ? 440 : 350;
+            // 标准三次贝塞尔缓动 cubic-bezier(0.30, 0.08, 0.22, 1.0)：起势轻抬、中段顺滑扫过、落页柔和
+            const easeTap = t => {
+                if (t <= 0) return 0;
+                if (t >= 1) return 1;
+                let u = t;
+                for (let i = 0; i < 5; i++) {
+                    const x = ((1 - 3 * 0.22 + 3 * 0.30) * u + (3 * 0.22 - 6 * 0.30)) * u * u + 3 * 0.30 * u;
+                    const dx = (3 * (1 - 3 * 0.22 + 3 * 0.30) * u + 2 * (3 * 0.22 - 6 * 0.30)) * u + 3 * 0.30;
+                    if (Math.abs(dx) < 1e-5) break;
+                    u = Math.max(0, Math.min(1, u - (x - t) / dx));
+                }
+                return ((1 - 3 * 1.0 + 3 * 0.08) * u + (3 * 1.0 - 6 * 0.08)) * u * u + 3 * 0.08 * u;
+            };
+            // 拖动松手延续手指初速度，使用舒缓的减速曲线
+            const easeRelease = t => 1 - Math.pow(1 - t, 2.4);
 
             if (interactive) {
                 cur.rollback = () => {
@@ -1898,13 +1912,13 @@
                 cur.finish = (from, commit, velocity = 0) => {
                     const targetVal = commit ? 1 : 0;
                     const remain = Math.abs(targetVal - from);
-                    const speedBoost = Math.min(0.45, Math.max(0, velocity) * 0.28);
-                    const fDur = Math.max(85, Math.round((95 + 150 * remain) * (1 - speedBoost)));
+                    const speedBoost = Math.min(0.32, Math.max(0, velocity) * 0.2);
+                    const fDur = Math.max(150, Math.round((150 + 230 * remain) * (1 - speedBoost)));
                     let begin = 0;
                     const step = now => {
                         if (!begin) begin = now;
                         const t = Math.min(1, (now - begin) / fDur);
-                        paint(from + (targetVal - from) * easeOut(t));
+                        paint(from + (targetVal - from) * easeRelease(t));
                         if (t < 1) rafId = requestAnimationFrame(step);
                         else {
                             if (!commit) cur.rollback?.();
@@ -1922,7 +1936,7 @@
                 const render = now => {
                     if (!started) started = now;
                     const t = Math.min(1, (now - started) / dur);
-                    paint(easeOut(t));
+                    paint(easeTap(t));
                     if (t < 1) rafId = requestAnimationFrame(render);
                     else cleanupTurn();
                 };
