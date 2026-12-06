@@ -369,6 +369,7 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
 }
 .sf-curl-mask {
     position: absolute;
+    inset: 0;
     overflow: hidden;
     will-change: transform;
     contain: layout style paint;
@@ -384,25 +385,29 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     transform: translateZ(0);
 }
 .sf-paper-leaf.sf-cover-leaf { box-shadow: 6px 0 24px rgba(0, 0, 0, 0.16); }
-/* 卷页背面纸张：显示当前页镜像文字透印影子 + 柔和纸背立体阴影 */
+/* 卷页背面纸张：显示当前页镜像文字透印影子，过滤重型媒体元素保持丝滑高帧率 */
 .sf-paper-leaf.sf-curl-back-leaf {
+    transform-origin: 0 0 !important;
     background: var(--sf-curl-bg, var(--sf-paper, #e8edf2)) !important;
-    box-shadow: 0 0 26px rgba(0, 0, 0, 0.24), 0 0 6px rgba(0, 0, 0, 0.12) !important;
+    box-shadow: 0 0 24px rgba(0, 0, 0, 0.22), 0 0 5px rgba(0, 0, 0, 0.10) !important;
 }
 .sf-paper-leaf.sf-curl-back-leaf > .sf-chat-clone {
-    opacity: 0.34 !important;
+    opacity: 0.30 !important;
     background: transparent !important;
+}
+.sf-paper-leaf.sf-curl-back-leaf :is(img, svg, canvas, video, iframe) {
+    visibility: hidden !important;
 }
 .sf-paper-leaf.sf-curl-back-leaf::after {
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(0, 0, 0, 0.04) 55%, rgba(0, 0, 0, 0.10) 100%);
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.08) 0%, rgba(255, 255, 255, 0.16) 45%, rgba(0, 0, 0, 0.05) 100%);
     pointer-events: none;
 }
 .sf-curl-fold {
     position: absolute;
-    left: 0;
+    top: 0; bottom: 0; left: 0;
     width: 0;
     pointer-events: none;
     will-change: transform, opacity;

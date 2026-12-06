@@ -55,8 +55,7 @@
             bottomSpace: 10,
             textAlign: 'justify',   // 'left' | 'justify' | 'right'
             flipMode: 'curl',
-            curlStyle: 'free',      // 'free' | 'flat' | 'corner'
-            flipDuration: 520,
+            flipDuration: 620,
             hideFloat: false,
             backgroundId: null,
             backgroundEnabled: false,
@@ -88,12 +87,6 @@
             ['right', '右对齐']
         ];
 
-        const CURL_STYLES = [
-            ['free', '自由折角'],
-            ['flat', '平翻'],
-            ['corner', '固定折角']
-        ];
-
         const settings = Object.assign({}, DEFAULTS);
         try {
             const rawSaved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -104,9 +97,8 @@
             }
         } catch {}
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
-        if (!['free', 'flat', 'corner'].includes(settings.curlStyle)) settings.curlStyle = 'free';
-        if (!Number.isFinite(Number(settings.flipDuration))) settings.flipDuration = 520;
-        settings.flipDuration = Math.min(760, Math.max(260, Math.round(Number(settings.flipDuration))));
+        if (!Number.isFinite(Number(settings.flipDuration))) settings.flipDuration = 620;
+        settings.flipDuration = Math.min(1000, Math.max(300, Math.round(Number(settings.flipDuration))));
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
         if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.68;
@@ -457,15 +449,9 @@
                     </div>
                 </div>
                 <div class="sf-card-box">
-                    <div class="sf-ctrl-row">
-                        <span>仿真手感</span>
-                        <div class="sf-align-group">
-                            ${CURL_STYLES.map(([v, l]) => `<button type="button" class="sf-align-btn" data-curl-style="${v}" aria-pressed="false">${l}</button>`).join('')}
-                        </div>
-                    </div>
                     <div class="sf-slider-item">
                         <div class="sf-slider-head"><span>翻页柔和时长</span><output data-out="flipDuration"></output></div>
-                        <input type="range" name="flipDuration" min="260" max="760" step="20">
+                        <input type="range" name="flipDuration" min="300" max="1000" step="20">
                     </div>
                 </div>
                 <button type="button" class="sf-ghost-btn" data-act="reset-typo">恢复默认排版</button>
@@ -1568,7 +1554,11 @@
                         m.classList.remove('sf-preload');
                     }
                 }
-            }, 300);
+                // 闲时预热当前章的快照模板，翻页起手零延迟
+                if (active && (!messageTemplateCache || messageTemplateCache.source !== active)) {
+                    prepareTemplateCache(active);
+                }
+            }, 260);
         }
 
         function unwrapAll() {
@@ -1670,32 +1660,35 @@
             for (let i = 0; i < withIds.length; i++) withIds[i].removeAttribute('id');
         }
 
-        function getSanitizedBlockClone(sourceMes) {
+        function prepareTemplateCache(sourceMes) {
             const srcBlock = getViewport(sourceMes);
             if (!srcBlock) return null;
-            if (messageTemplateCache && messageTemplateCache.source === sourceMes) {
-                return messageTemplateCache.clone.cloneNode(true);
-            }
+            if (messageTemplateCache && messageTemplateCache.source === sourceMes) return messageTemplateCache;
+
             const cBlock = srcBlock.cloneNode(true);
             const heavy = cBlock.querySelectorAll('script, iframe, video, audio, object, embed, .mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content');
             for (let i = 0; i < heavy.length; i++) heavy[i].remove();
             stripIdsFast(cBlock);
             cBlock.scrollLeft = 0;
-            messageTemplateCache = { source: sourceMes, clone: cBlock };
-            return cBlock.cloneNode(true);
+
+            // 极轻背面文字影子模板：额外移除图片/矢量/状态栏样式等重渲染节点，翻页瞬间零卡顿
+            const bBlock = cBlock.cloneNode(true);
+            const backHeavy = bBlock.querySelectorAll('img, svg, canvas, style, link');
+            for (let i = 0; i < backHeavy.length; i++) backHeavy[i].remove();
+
+            messageTemplateCache = { source: sourceMes, clone: cBlock, backClone: bBlock };
+            return messageTemplateCache;
         }
 
-        function snapshot(cachedColW = 0) {
-            const srcVp = getViewport();
-            if (!srcVp || !active) return null;
-            const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0;
-            if (!colW) return null;
-            const offsetPx = page * (colW + 40);
+        function getSanitizedBlockClone(sourceMes, isBack = false) {
+            const cache = prepareTemplateCache(sourceMes);
+            if (!cache) return null;
+            return (isBack ? cache.backClone : cache.clone).cloneNode(true);
+        }
 
-            const layer = document.createElement('div');
-            layer.className = 'sf-turn-layer';
+        function buildLeafDom(offsetPx, isBack = false) {
             const leaf = document.createElement('div');
-            leaf.className = 'sf-paper-leaf';
+            leaf.className = isBack ? 'sf-paper-leaf sf-curl-back-leaf' : 'sf-paper-leaf';
             const cloneChat = document.createElement('div');
             cloneChat.className = 'sf-chat-clone';
 
@@ -1707,7 +1700,7 @@
 
             const mClone = document.createElement('div');
             mClone.className = active.className;
-            const cBlock = getSanitizedBlockClone(active);
+            const cBlock = getSanitizedBlockClone(active, isBack);
             if (cBlock) {
                 cBlock.scrollLeft = 0;
                 const cText = cBlock.querySelector('.mes_text');
@@ -1724,12 +1717,26 @@
 
             cloneChat.append(hClone, mClone, fClone);
             leaf.append(cloneChat);
-            layer.append(leaf);
-            sheld.appendChild(layer);
-            return { layer, leaf };
+            return leaf;
         }
 
-        function turn(dir, interactive = false, touchYRatio = 0.5) {
+        function snapshot(cachedColW = 0, withBackLeaf = false) {
+            const srcVp = getViewport();
+            if (!srcVp || !active) return null;
+            const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0;
+            if (!colW) return null;
+            const offsetPx = page * (colW + 40);
+
+            const layer = document.createElement('div');
+            layer.className = 'sf-turn-layer';
+            const leaf = buildLeafDom(offsetPx, false);
+            const backLeaf = withBackLeaf ? buildLeafDom(offsetPx, true) : null;
+            layer.append(leaf);
+            sheld.appendChild(layer);
+            return { layer, leaf, backLeaf };
+        }
+
+        function turn(dir, interactive = false) {
             if (!enabled || turning) return false;
             if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
             clearFollowNewMessage();
@@ -1761,8 +1768,8 @@
             const original = { active, page };
             const noAnim = mode === 'none';
 
-            // 统一单快照 + 真实 #chat 作为实况目标层：所有模式、正反双向均只需 1 次克隆，结束零闪烁
-            const before = !noAnim ? snapshot(colW) : null;
+            // 统一单快照 + 真实 #chat 作为实况目标层；curl 额外生成轻量背面文字影子层
+            const before = !noAnim ? snapshot(colW, mode === 'curl') : null;
 
             if (sameCh) { page += dir; layout(); }
             else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
@@ -1774,89 +1781,45 @@
             const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
 
             if (mode === 'curl') {
-                // 斜角仿真卷页 + 背面镜像文字透印影子（双半平面遮罩 + 精确 2D 镜像反射矩阵，全程 GPU 合成）
-                const diag = Math.ceil(Math.hypot(w, h)) + 80;
+                // 纯水平仿真平翻 + 背面镜像文字透印影子（标准屏幕尺寸遮罩，无超大旋转纹理，全程 GPU 丝滑合成）
                 const frontMask = document.createElement('div');
                 frontMask.className = 'sf-curl-mask';
                 const backMask = document.createElement('div');
                 backMask.className = 'sf-curl-mask';
-
-                const backLeaf = before.leaf.cloneNode(true);
-                backLeaf.classList.add('sf-curl-back-leaf');
-
-                if (dir > 0) {
-                    const mStyle = { left: `${-diag}px`, top: `${-diag}px`, width: `${diag}px`, height: `${diag * 2}px`, transformOrigin: '100% 50%' };
-                    Object.assign(frontMask.style, mStyle);
-                    Object.assign(backMask.style, mStyle);
-                    const lStyle = { left: `${diag}px`, top: `${diag}px`, right: 'auto', bottom: 'auto', width: `${w}px`, height: `${h}px`, transformOrigin: '0 0' };
-                    Object.assign(before.leaf.style, lStyle);
-                    Object.assign(backLeaf.style, lStyle);
-                } else {
-                    const mStyle = { left: '0px', top: `${-diag}px`, width: `${diag}px`, height: `${diag * 2}px`, transformOrigin: '0% 50%' };
-                    Object.assign(frontMask.style, mStyle);
-                    Object.assign(backMask.style, mStyle);
-                    const lStyle = { left: '0px', top: `${diag}px`, right: 'auto', bottom: 'auto', width: `${w}px`, height: `${h}px`, transformOrigin: '0 0' };
-                    Object.assign(before.leaf.style, lStyle);
-                    Object.assign(backLeaf.style, lStyle);
-                }
+                const backLeaf = before.backLeaf;
 
                 before.leaf.before(frontMask);
                 frontMask.append(before.leaf);
-                backMask.append(backLeaf);
-                before.layer.append(backMask);
+                if (backLeaf) {
+                    backMask.append(backLeaf);
+                    before.layer.append(backMask);
+                }
 
                 const fold = document.createElement('div');
                 fold.className = 'sf-curl-fold';
-                Object.assign(fold.style, { top: `${-diag}px`, height: `${diag * 2}px`, transformOrigin: '0 50%' });
                 fold.innerHTML = dir > 0
                     ? '<div class="sf-curl-cast-shadow is-right"></div><div class="sf-curl-spine is-left"></div>'
                     : '<div class="sf-curl-cast-shadow is-left"></div><div class="sf-curl-spine is-right"></div>';
                 before.layer.append(fold);
 
-                const calcTilt = ry => {
-                    const st = settings.curlStyle || 'free';
-                    if (st === 'flat') return 0;
-                    if (st === 'corner') return 0.92;
-                    // 自由折角：中段区域（36% ~ 64%）自动平翻；靠下为下折角，靠上为上折角
-                    const y = Math.max(0, Math.min(1, Number.isFinite(ry) ? ry : 0.5));
-                    if (y >= 0.36 && y <= 0.64) return 0;
-                    if (y > 0.64) return Math.min(1, (y - 0.64) / 0.28);
-                    return -Math.min(1, (0.36 - y) / 0.28);
-                };
-                let curTilt = calcTilt(touchYRatio);
-
-                paint = (eased, liveRy = null) => {
+                paint = eased => {
                     const c = Math.max(0, Math.min(1, eased));
-                    if (liveRy !== null && settings.curlStyle === 'free') {
-                        const targetTilt = calcTilt(liveRy);
-                        curTilt += (targetTilt - curTilt) * 0.28;
-                    }
-                    // 折角倾角在翻页中后段自然收平，平翻时全程保持 0°
-                    const deg = curTilt * (22 - 11 * c);
-                    const rotDeg = dir > 0 ? deg : -deg;
-                    const rad = rotDeg * Math.PI / 180;
-                    const cosP = Math.cos(rad);
-                    const sinP = Math.sin(rad);
-                    const pMin = Math.min(0, h * sinP);
-                    const pMax = w * cosP + Math.max(0, h * sinP);
-                    const p = dir > 0 ? (pMax - c * (pMax - pMin)) : (pMin + c * (pMax - pMin));
-                    const x0 = p * cosP;
-                    const y0 = p * sinP;
-
-                    const maskTf = `translate3d(${x0.toFixed(2)}px,${y0.toFixed(2)}px,0) rotate(${rotDeg.toFixed(3)}deg)`;
-                    const invRot = (-rotDeg).toFixed(3);
-                    const negTx = (-x0).toFixed(2);
-                    const negTy = (-y0).toFixed(2);
+                    const x = w * (dir > 0 ? 1 - c : c);
+                    const shift = dir > 0 ? x - w : x;
+                    const maskTf = `translate3d(${shift.toFixed(2)}px,0,0)`;
 
                     frontMask.style.transform = maskTf;
-                    before.leaf.style.transform = `rotate(${invRot}deg) translate3d(${negTx}px,${negTy}px,0)`;
+                    before.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
 
-                    backMask.style.transform = maskTf;
-                    backLeaf.style.transform = `scaleX(-1) rotate(${invRot}deg) translate3d(${negTx}px,${negTy}px,0)`;
+                    if (backLeaf) {
+                        backMask.style.transform = maskTf;
+                        const backTx = dir > 0 ? (x + w) : x;
+                        backLeaf.style.transform = `translate3d(${backTx.toFixed(2)}px,0,0) scaleX(-1)`;
+                    }
 
                     const arch = Math.sin(Math.PI * c);
-                    fold.style.transform = maskTf;
-                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : Math.min(1, arch * 1.45).toFixed(3);
+                    fold.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
+                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : Math.min(1, arch * 1.4).toFixed(3);
                 };
             } else {
                 const vertical = mode === 'vertical';
@@ -1902,15 +1865,16 @@
             };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
-            // 正弦-三次混合柔和缓动：起手舒缓有阻尼、中段清晰展示纸背文字影子、收尾轻柔落定
-            const easeSmooth = t => 0.48 * (0.5 - 0.5 * Math.cos(Math.PI * t)) + 0.52 * (1 - Math.pow(1 - t, 2.35));
-            const easeOutSoft = t => 1 - Math.pow(1 - t, 2.6);
+            // 纯柔和正弦-二次混合缓动：起手舒缓、中段匀速展露文字影子、落页轻柔无突兀感
+            const easeSmooth = t => 0.62 * (0.5 - 0.5 * Math.cos(Math.PI * t)) + 0.38 * (1 - Math.pow(1 - t, 2.2));
+            const easeOutSoft = t => 1 - Math.pow(1 - t, 2.35);
 
-            const started = performance.now();
-            const baseDur = Math.min(760, Math.max(260, Number(settings.flipDuration) || 520));
-            const dur = mode === 'curl' ? baseDur : Math.round(baseDur * 0.68);
+            const baseDur = Math.min(1000, Math.max(300, Number(settings.flipDuration) || 620));
+            const dur = mode === 'curl' ? baseDur : Math.round(baseDur * 0.72);
 
+            let started = 0;
             function render(now) {
+                if (!started) started = now;
                 const t = Math.min(1, (now - started) / dur);
                 paint(easeSmooth(t));
                 if (t < 1) rafId = requestAnimationFrame(render);
@@ -1925,9 +1889,10 @@
                 cur.finish = (from, commit) => {
                     const targetVal = commit ? 1 : 0;
                     const remain = Math.abs(targetVal - from);
-                    const fDur = Math.max(180, Math.round(dur * (0.34 + 0.58 * remain)));
-                    const begin = performance.now();
+                    const fDur = Math.max(220, Math.round(dur * (0.38 + 0.62 * remain)));
+                    let begin = 0;
                     const step = now => {
+                        if (!begin) begin = now;
                         const t = Math.min(1, (now - begin) / fDur);
                         paint(from + (targetVal - from) * easeOutSoft(t));
                         if (t < 1) rafId = requestAnimationFrame(step);
@@ -1941,7 +1906,12 @@
                 };
                 paint(0);
             } else {
-                render(started);
+                // 先绘制第 0 帧完成 GPU 纹理提交，下一帧再正式计时，彻底杜绝首帧耗时吃掉动画时间
+                paint(0);
+                rafId = requestAnimationFrame(() => {
+                    started = 0;
+                    rafId = requestAnimationFrame(render);
+                });
             }
             return true;
         }
@@ -2103,9 +2073,7 @@
             setDlg.querySelectorAll('[data-flip]').forEach(btn => {
                 btn.setAttribute('aria-pressed', String(btn.dataset.flip === settings.flipMode));
             });
-            setDlg.querySelectorAll('[data-curl-style]').forEach(btn => {
-                btn.setAttribute('aria-pressed', String(btn.dataset.curlStyle === settings.curlStyle));
-            });
+
         }
 
         function renderBgGrid() {
@@ -2204,8 +2172,7 @@
             }
             const flipBtn = e.target.closest('[data-flip]');
             if (flipBtn) { settings.flipMode = flipBtn.dataset.flip; saveSettings(); applyAppearance(); return; }
-            const curlStyleBtn = e.target.closest('[data-curl-style]');
-            if (curlStyleBtn) { settings.curlStyle = curlStyleBtn.dataset.curlStyle; saveSettings(); applyAppearance(); return; }
+
 
             const act = e.target.closest('[data-act]')?.dataset.act;
             if (act === 'close') setDlg.close();
@@ -2217,7 +2184,7 @@
             }
             else if (act === 'open-dir') { setDlg.close(); openDirectory(); }
             else if (act === 'reset-typo') {
-                ['fontSize', 'lineHeight', 'paraGap', 'firstIndent', 'statusScale', 'curlStyle', 'flipDuration', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
+                ['fontSize', 'lineHeight', 'paraGap', 'firstIndent', 'statusScale', 'flipDuration', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
                 saveSettings(); applyAppearance(); showToast('已恢复默认排版');
             }
         });
@@ -2575,7 +2542,7 @@
                 drag.dir = primary < 0 ? 1 : -1;
                 window.getSelection?.()?.removeAllRanges();
                 if (!drag.noAnim) {
-                    if (!turn(drag.dir, true, drag.ry) || !turning?.dragTo) { drag = null; return; }
+                    if (!turn(drag.dir, true) || !turning?.dragTo) { drag = null; return; }
                 }
                 try { chat.setPointerCapture(e.pointerId); } catch {}
             }
@@ -2591,7 +2558,7 @@
                 drag.raf = requestAnimationFrame(() => {
                     if (!drag) return;
                     drag.raf = 0;
-                    turning?.dragTo?.(drag.val, drag.ry);
+                    turning?.dragTo?.(drag.val);
                 });
             }
             if (e.cancelable) e.preventDefault();
@@ -2634,8 +2601,8 @@
                 else if (ry > 0.66) turn(1);
                 else openSettings();
             } else {
-                if (rx < 0.32) turn(-1, false, ry);
-                else if (rx > 0.68) turn(1, false, ry);
+                if (rx < 0.32) turn(-1);
+                else if (rx > 0.68) turn(1);
                 else openSettings();
             }
         });
