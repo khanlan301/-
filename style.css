@@ -258,7 +258,7 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes_text .sf-flow-break {
 }
 /* ---- 状态栏 / 前端 iframe / 复杂折叠卡片等比缩小（自由滚动保持 100% 正常大小，其他翻页模式缩小防空白页） ---- */
 body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text :is(details.sf-rich-details, .sf-status-card, iframe) {
-    zoom: var(--sf-status-scale, 0.68) !important;
+    zoom: var(--sf-status-scale, 0.75) !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
 }
@@ -274,7 +274,7 @@ body.sf-reading.sf-scroll-mode #chat .mes_text :is(details.sf-rich-details, .sf-
 body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text iframe {
     display: block !important;
     width: 100% !important;
-    max-height: calc((var(--sf-vp-h, 72dvh) - 12px) / var(--sf-status-scale, 0.68)) !important;
+    max-height: calc((var(--sf-vp-h, 72dvh) - 12px) / var(--sf-status-scale, 0.75)) !important;
     break-inside: avoid !important;
     -webkit-column-break-inside: avoid !important;
 }
@@ -283,7 +283,7 @@ body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text :is(de
     -webkit-column-break-inside: avoid !important;
 }
 body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text :is(details.sf-rich-details[open], .sf-status-card) {
-    max-height: calc((var(--sf-vp-h, 72dvh) - 10px) / var(--sf-status-scale, 0.68)) !important;
+    max-height: calc((var(--sf-vp-h, 72dvh) - 10px) / var(--sf-status-scale, 0.75)) !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
     -webkit-overflow-scrolling: touch !important;
@@ -368,10 +368,13 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     cursor: default !important;
 }
 .sf-curl-mask {
-    position: absolute; inset: 0; overflow: hidden;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
     will-change: transform;
     contain: layout style paint;
     transform: translateZ(0);
+    pointer-events: none;
 }
 .sf-paper-leaf {
     position: absolute; inset: 0;
@@ -382,35 +385,72 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     transform: translateZ(0);
 }
 .sf-paper-leaf.sf-cover-leaf { box-shadow: 6px 0 24px rgba(0, 0, 0, 0.16); }
+/* 卷页背面纸张：显示当前页镜像文字透印影子，过滤重型媒体元素保持丝滑高帧率 */
+.sf-paper-leaf.sf-curl-back-leaf {
+    transform-origin: 0 0 !important;
+    background: var(--sf-curl-bg, var(--sf-paper, #e8edf2)) !important;
+    box-shadow: 0 0 24px rgba(0, 0, 0, 0.22), 0 0 5px rgba(0, 0, 0, 0.10) !important;
+}
+.sf-paper-leaf.sf-curl-back-leaf > .sf-chat-clone {
+    opacity: 0.30 !important;
+    background: transparent !important;
+}
+.sf-paper-leaf.sf-curl-back-leaf :is(img, svg, canvas, video, iframe) {
+    visibility: hidden !important;
+}
+.sf-paper-leaf.sf-curl-back-leaf::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.08) 0%, rgba(255, 255, 255, 0.16) 45%, rgba(0, 0, 0, 0.05) 100%);
+    pointer-events: none;
+}
 .sf-curl-fold {
-    position: absolute; top: 0; bottom: 0; left: 0; width: 0;
-    pointer-events: none; will-change: transform, opacity;
+    position: absolute;
+    top: 0; bottom: 0; left: 0;
+    width: 0;
+    pointer-events: none;
+    will-change: transform, opacity;
     contain: layout style;
     transform: translateZ(0);
 }
-.sf-curl-back-shadow {
-    position: absolute; top: 0; bottom: 0; right: 0; width: 32px;
-    background: linear-gradient(to left, rgba(0,0,0,0.16), rgba(0,0,0,0.05) 48%, transparent);
-    will-change: transform, opacity;
+/* 折痕投射在底层下一页上的柔和阴影 */
+.sf-curl-cast-shadow {
+    position: absolute;
+    top: 0; bottom: 0;
+    pointer-events: none;
 }
-.sf-curl-flap {
-    position: absolute; top: 0; bottom: 0; right: 0; width: 100px;
-    transform-origin: right center;
-    background-color: var(--sf-curl-bg, var(--sf-paper, #e8edf2));
-    background-image: linear-gradient(
-        to right,
-        rgba(0,0,0,0.08) 0%,
-        rgba(255,255,255,0.22) 26%,
-        rgba(255,255,255,0.42) 58%,
-        rgba(0,0,0,0.04) 86%,
-        rgba(0,0,0,0.18) 100%
-    );
-    will-change: transform;
+.sf-curl-cast-shadow.is-right {
+    left: 0; width: 56px;
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.26) 0%, rgba(0, 0, 0, 0.10) 38%, rgba(0, 0, 0, 0.02) 72%, transparent 100%);
 }
-.sf-curl-shadow {
-    position: absolute; top: 0; bottom: 0; left: 0; width: 48px;
-    background: linear-gradient(to right, rgba(0,0,0,0.20), rgba(0,0,0,0.06) 46%, transparent);
-    will-change: opacity;
+.sf-curl-cast-shadow.is-left {
+    right: 0; width: 56px;
+    background: linear-gradient(to left, rgba(0, 0, 0, 0.26) 0%, rgba(0, 0, 0, 0.10) 38%, rgba(0, 0, 0, 0.02) 72%, transparent 100%);
+}
+/* 折痕圆柱脊线高光与暗部（叠加在卷起的纸背边缘） */
+.sf-curl-spine {
+    position: absolute;
+    top: 0; bottom: 0;
+    pointer-events: none;
+}
+.sf-curl-spine.is-left {
+    right: 0; width: 42px;
+    background: linear-gradient(to left,
+        rgba(0, 0, 0, 0.16) 0%,
+        rgba(255, 255, 255, 0.38) 22%,
+        rgba(255, 255, 255, 0.16) 52%,
+        rgba(0, 0, 0, 0.04) 80%,
+        transparent 100%);
+}
+.sf-curl-spine.is-right {
+    left: 0; width: 42px;
+    background: linear-gradient(to right,
+        rgba(0, 0, 0, 0.16) 0%,
+        rgba(255, 255, 255, 0.38) 22%,
+        rgba(255, 255, 255, 0.16) 52%,
+        rgba(0, 0, 0, 0.04) 80%,
+        transparent 100%);
 }
 
 /* ---- 顶栏与底栏稳定伸缩 ---- */
