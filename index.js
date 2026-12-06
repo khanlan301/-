@@ -48,7 +48,7 @@
             lineHeight: 1.9,
             paraGap: 0.95,
             firstIndent: false,
-            statusScale: 0.68,
+            statusScale: 1,
             leftSpace: 24,
             rightSpace: 24,
             topSpace: 10,
@@ -98,7 +98,7 @@
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
-        if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.68;
+        if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 1;
         settings.statusScale = Math.min(1, Math.max(0.35, Number(settings.statusScale)));
         settings.firstIndent = !!settings.firstIndent;
         function normalizeHexColor(raw) {
@@ -1494,25 +1494,26 @@
             if (wrappedSigCache.get(mes) === sig) return;
             wrappedSigCache.set(mes, sig);
 
-            // 1. 识别复杂状态栏型 <details>（含图片/表格/iframe/样式/定位/多层结构），与纯文字小剧场区分开
-            const richSelector = 'iframe, table, svg, canvas, style, img, input, button, [style*="position"], [style*="flex"], [style*="grid"], [style*="background"]';
+            // 1. 仅识别真正含复杂组件的状态栏型 <details>（避免把带简单背景/边框的纯文字小剧场误判为状态栏）
+            const richSelector = 'iframe, table, svg, canvas, style, img, input, button';
             for (const det of text.querySelectorAll('details')) {
-                const isRich = !!det.querySelector(richSelector) || det.querySelectorAll('div').length >= 3;
+                const isRich = !!det.querySelector(richSelector);
                 det.classList.toggle('sf-rich-details', isRich);
             }
-            // 2. 识别非 <details> 的独立状态栏卡片（如 checkbox 折叠状态栏、带图/表格/卡片样式的状态栏 div，排除大段纯正文容器）
+            // 2. 仅识别真正含交互控件或表格/媒体组件的状态栏卡片，避免普通装饰性正文块被 zoom 缩放导致字体发虚
             for (const child of text.children) {
                 if (!child || child.tagName === 'P' || child.tagName === 'DETAILS' || child.tagName === 'STYLE' || child.tagName === 'SCRIPT' || child.tagName === 'HR' || child.tagName === 'BR') continue;
                 if (child.tagName === 'IFRAME') continue;
                 const pCount = child.querySelectorAll('p').length;
-                const hasLongProse = pCount >= 3 && (child.textContent || '').replace(/\s+/g, '').length > 260;
+                const textLen = (child.textContent || '').replace(/\s+/g, '').length;
+                const hasLongProse = (pCount >= 2 && textLen > 160) || textLen > 260;
                 if (hasLongProse) {
                     child.classList.remove('sf-status-card');
                     continue;
                 }
                 const hasToggle = !!child.querySelector('input[type="checkbox"], input[type="radio"], button, [onclick]');
-                const hasCardVisual = !!child.querySelector('table, img, svg, canvas, iframe') || /(background|border|grid|flex|box-shadow)/i.test(child.getAttribute('style') || '') || child.querySelectorAll('div').length >= 4;
-                const isStatusCard = hasToggle || (hasCardVisual && pCount <= 2);
+                const hasComplexMedia = !!child.querySelector('table, svg, canvas, iframe');
+                const isStatusCard = hasToggle || (hasComplexMedia && pCount <= 1);
                 child.classList.toggle('sf-status-card', isStatusCard);
             }
 
