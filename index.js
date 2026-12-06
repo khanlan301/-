@@ -1405,6 +1405,7 @@
         }
 
         function resetChatTransform() {
+            document.body.classList.remove('sf-turning');
             chat.style.removeProperty('transform');
             chat.style.removeProperty('box-shadow');
             chat.style.removeProperty('z-index');
@@ -1668,6 +1669,20 @@
             cur.rollback?.();
         }
 
+        function finishTurnImmediate() {
+            if (!turning) return;
+            const cur = turning;
+            turning = null;
+            cur.cancel?.();
+            cur.rollback = null;
+            cur.layer?.remove();
+            resetChatTransform();
+            if (pendingSyncAfterTurn) {
+                pendingSyncAfterTurn = false;
+                schedule();
+            }
+        }
+
         function stripIdsFast(el) {
             if (el.hasAttribute('id')) el.removeAttribute('id');
             const withIds = el.querySelectorAll('[id]');
@@ -1694,7 +1709,8 @@
             if (!srcVp || !active) return null;
             const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0;
             if (!colW) return null;
-            const offsetPx = page * (colW + 40);
+            // 直接对齐真实视口当前的 scrollLeft，确保快照与真实页文字 0 像素偏差，消除页边残影
+            const exactScroll = Math.round(srcVp.scrollLeft || (page * (colW + 40)));
 
             const layer = document.createElement('div');
             layer.className = 'sf-turn-layer';
@@ -1713,10 +1729,17 @@
             mClone.className = active.className;
             const cBlock = getSanitizedBlockClone(active);
             if (cBlock) {
+                const colStr = `${colW}px`;
+                cBlock.style.setProperty('--sf-vp-w', colStr);
                 cBlock.scrollLeft = 0;
                 const cText = cBlock.querySelector('.mes_text');
-                if (cText && offsetPx > 0) {
-                    cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
+                if (cText) {
+                    cText.style.setProperty('--sf-col-w', colStr);
+                    if (exactScroll > 0) {
+                        cText.style.setProperty('transform', `translate3d(${-exactScroll}px, 0, 0)`, 'important');
+                    } else {
+                        cText.style.removeProperty('transform');
+                    }
                 }
                 mClone.appendChild(cBlock);
             }
@@ -1734,7 +1757,12 @@
         }
 
         function turn(dir, interactive = false) {
-            if (!enabled || turning) return false;
+            if (!enabled) return false;
+            // 连续快速翻页时无缝收尾上一页动画并立刻开启下一页，不再吞掉点击
+            if (turning) {
+                if (interactive) return false;
+                finishTurnImmediate();
+            }
             if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
             clearFollowNewMessage();
 
@@ -1773,43 +1801,51 @@
 
             if (noAnim || !before) { before?.layer.remove(); return true; }
 
+            document.body.classList.add('sf-turning');
+            const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+            const snapPx = val => Math.round(val * dpr) / dpr;
+
             let paint;
             const w = before.layer.clientWidth || chat.clientWidth || window.innerWidth;
             const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
 
             if (mode === 'curl') {
-                const mask = document.createElement('div');
-                mask.className = 'sf-curl-mask';
-                before.leaf.before(mask);
-                mask.append(before.leaf);
-
+                // 单层 clip-path 原子裁切：旧页文字纹丝不动，彻底消除双层反向平移导致的页边重影与抖动
                 const fold = document.createElement('div');
                 fold.className = 'sf-curl-fold';
                 fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
                 before.layer.append(fold);
                 const [backShadow, flap, castShadow] = fold.children;
-                const maxFlap = Math.min(180, w * 0.34);
+                const maxFlap = Math.min(150, w * 0.28);
 
                 paint = eased => {
                     const c = Math.max(0, Math.min(1, eased));
-                    const x = w * (dir > 0 ? 1 - c : c);
-                    const shift = dir > 0 ? x - w : x;
-                    mask.style.transform = `translate3d(${shift.toFixed(2)}px,0,0)`;
-                    before.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
+                    const x = snapPx(w * (dir > 0 ? 1 - c : c));
+                    if (dir > 0) {
+                        const rightClip = Math.max(0, snapPx(w - x));
+                        before.leaf.style.clipPath = `inset(0 ${rightClip}px 0 0)`;
+                    } else {
+                        const leftClip = Math.max(0, x);
+                        before.leaf.style.clipPath = `inset(0 0 0 ${leftClip}px)`;
+                    }
                     const arch = Math.sin(Math.PI * c);
-                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : '1';
-                    fold.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
-                    const flapW = Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.75)));
+                    const edgeFade = Math.min(1, c * 14, (1 - c) * 14);
+                    fold.style.opacity = (edgeFade <= 0.01 ? 0 : edgeFade).toFixed(3);
+                    fold.style.transform = `translate3d(${x}px, 0, 0)`;
+                    const flapW = snapPx(Math.max(1, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.72))));
                     flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
-                    backShadow.style.transform = `translate3d(${(-flapW).toFixed(2)}px,0,0)`;
-                    const shade = Math.min(1, arch * 1.35).toFixed(3);
+                    backShadow.style.transform = `translate3d(${-flapW}px, 0, 0)`;
+                    const shade = Math.min(1, arch * 1.2).toFixed(3);
                     backShadow.style.opacity = shade;
                     castShadow.style.opacity = shade;
                 };
             } else {
                 const vertical = mode === 'vertical';
                 const dist = vertical ? h : w;
-                const mv = a => vertical ? `translate3d(0,${a.toFixed(2)}px,0)` : `translate3d(${a.toFixed(2)}px,0,0)`;
+                const mv = a => {
+                    const s = snapPx(a);
+                    return vertical ? `translate3d(0,${s}px,0)` : `translate3d(${s}px,0,0)`;
+                };
 
                 if (mode === 'cover') {
                     if (dir > 0) {
@@ -1821,7 +1857,7 @@
                     } else {
                         before.layer.classList.add('is-under');
                         chat.style.setProperty('z-index', '5', 'important');
-                        chat.style.setProperty('box-shadow', '6px 0 24px rgba(0, 0, 0, 0.16)', 'important');
+                        chat.style.setProperty('box-shadow', '6px 0 22px rgba(0, 0, 0, 0.14)', 'important');
                         paint = e => {
                             const c = Math.max(0, Math.min(1, e));
                             chat.style.setProperty('transform', mv((c - 1) * dist), 'important');
@@ -1832,8 +1868,9 @@
                     chat.style.setProperty('z-index', '5', 'important');
                     paint = e => {
                         const c = Math.max(0, Math.min(1, e));
-                        before.leaf.style.transform = mv(-dir * c * dist);
-                        chat.style.setProperty('transform', mv(dir * (1 - c) * dist), 'important');
+                        const shift = snapPx(dir * c * dist);
+                        before.leaf.style.transform = mv(-shift);
+                        chat.style.setProperty('transform', mv(dir * dist - shift), 'important');
                     };
                 }
             }
@@ -1850,28 +1887,24 @@
             };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
-            const started = performance.now();
-            const dur = mode === 'curl' ? 270 : 220;
-
-            function render(now) {
-                const t = Math.min(1, (now - started) / dur);
-                paint(1 - Math.pow(1 - t, 3.2));
-                if (t < 1) rafId = requestAnimationFrame(render);
-                else cleanupTurn();
-            }
+            const dur = mode === 'curl' ? 280 : 230;
+            const easeOut = t => 1 - Math.pow(1 - t, 3.6);
 
             if (interactive) {
                 cur.rollback = () => {
                     if (original.active?.isConnected) { selectMessage(original.active, false); page = original.page; layout(); }
                 };
                 cur.dragTo = paint;
-                cur.finish = (from, commit) => {
+                cur.finish = (from, commit, velocity = 0) => {
                     const targetVal = commit ? 1 : 0;
-                    const fDur = Math.max(95, Math.round(105 + 125 * Math.abs(targetVal - from)));
-                    const begin = performance.now();
+                    const remain = Math.abs(targetVal - from);
+                    const speedBoost = Math.min(0.45, Math.max(0, velocity) * 0.28);
+                    const fDur = Math.max(85, Math.round((95 + 150 * remain) * (1 - speedBoost)));
+                    let begin = 0;
                     const step = now => {
+                        if (!begin) begin = now;
                         const t = Math.min(1, (now - begin) / fDur);
-                        paint(from + (targetVal - from) * (1 - Math.pow(1 - t, 3)));
+                        paint(from + (targetVal - from) * easeOut(t));
                         if (t < 1) rafId = requestAnimationFrame(step);
                         else {
                             if (!commit) cur.rollback?.();
@@ -1883,7 +1916,17 @@
                 };
                 paint(0);
             } else {
-                render(started);
+                // 在下一帧 rAF 正式启动计时，避免快照与排版耗时占用首帧导致跳帧卡顿
+                paint(0);
+                let started = 0;
+                const render = now => {
+                    if (!started) started = now;
+                    const t = Math.min(1, (now - started) / dur);
+                    paint(easeOut(t));
+                    if (t < 1) rafId = requestAnimationFrame(render);
+                    else cleanupTurn();
+                };
+                rafId = requestAnimationFrame(render);
             }
             return true;
         }
@@ -2597,7 +2640,8 @@
             const curPos = drag.vertical ? e.clientY : e.clientX;
             const now = performance.now(), dt = now - drag.lastTime;
             if (dt > 4) {
-                drag.velocity = -(curPos - drag.lastPos) * drag.dir / dt;
+                const instV = -(curPos - drag.lastPos) * drag.dir / dt;
+                drag.velocity = drag.velocity * 0.35 + instV * 0.65;
                 drag.lastPos = curPos; drag.lastTime = now;
             }
             drag.val = Math.max(0, Math.min(1, -primary * drag.dir / drag.span));
@@ -2616,10 +2660,10 @@
             if (drag.raf) { cancelAnimationFrame(drag.raf); drag.raf = 0; }
             if (drag.dir) {
                 suppressTapUntil = performance.now() + 90;
-                const flick = performance.now() - drag.lastTime < 90 && drag.velocity >= 0.28 && drag.val >= 0.04;
-                const commit = e.type === 'pointerup' && (drag.val >= 0.16 || flick);
+                const flick = performance.now() - drag.lastTime < 100 && drag.velocity >= 0.24 && drag.val >= 0.03;
+                const commit = e.type === 'pointerup' && (drag.val >= 0.15 || flick);
                 if (drag.noAnim) { if (commit) turn(drag.dir, false); }
-                else turning?.finish?.(drag.val, commit);
+                else turning?.finish?.(drag.val, commit, drag.velocity);
             }
             drag = null;
         }

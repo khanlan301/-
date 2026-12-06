@@ -300,7 +300,12 @@ body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text :is(de
     height: 0 !important;
 }
 
-/* ---- 实况目标层 + 单快照翻页动画层（挂载于 #sheld 内，零双倍克隆） ---- */
+/* ---- 实况目标层 + 单快照翻页动画层（挂载于 #sheld 内，零双倍克隆、零页边重影） ---- */
+body.sf-reading.sf-turning #chat {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+    -webkit-backface-visibility: hidden !important;
+}
 .sf-turn-layer {
     position: absolute !important;
     inset: 0 !important;
@@ -308,6 +313,7 @@ body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text :is(de
     pointer-events: none !important;
     overflow: hidden !important;
     contain: strict !important;
+    isolation: isolate !important;
 }
 .sf-turn-layer.is-under {
     z-index: 2 !important;
@@ -316,9 +322,18 @@ body.sf-reading:not(.sf-scroll-mode) :is(#chat, .sf-chat-clone) .mes_text :is(de
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 }
 
-/* ---- 自由上下滚动模式（原生惯性滚动，零分栏） ---- */
+/* ---- 自由上下滚动模式（原生惯性滚动，零分栏，收紧上下留白扩大正文视口） ---- */
 body.sf-reading.sf-scroll-mode #chat {
     touch-action: pan-y !important;
+    row-gap: 4px !important;
+    padding-top: calc(6px + var(--sf-sat, 0px)) !important;
+    padding-bottom: calc(8px + var(--sf-sab, 0px)) !important;
+}
+body.sf-reading.sf-scroll-mode #chat > #sf-header {
+    min-height: 26px !important;
+}
+body.sf-reading.sf-scroll-mode #sf-info-btn {
+    height: 26px !important;
 }
 body.sf-reading.sf-scroll-mode #chat > .mes.sf-active .mes_block {
     overflow-y: auto !important;
@@ -339,13 +354,13 @@ body.sf-reading.sf-scroll-mode #chat > .mes.sf-active .mes_block > .mes_text {
     column-count: auto !important;
     column-width: auto !important;
     column-gap: 0 !important;
-    padding-bottom: 18px !important;
+    padding-bottom: 8px !important;
 }
 body.sf-reading.sf-scroll-mode #sf-footer {
-    height: auto !important;
-    min-height: 36px !important;
-    padding: 4px 2px !important;
-    opacity: 0.86 !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 2px !important;
+    opacity: 0.82 !important;
     position: relative !important;
     z-index: 12 !important;
     pointer-events: none !important;
@@ -355,7 +370,7 @@ body.sf-reading.sf-scroll-mode #sf-footer {
 .sf-footer-clone .sf-scroll-nav {
     display: none !important;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     pointer-events: auto !important;
 }
 body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
@@ -366,9 +381,9 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     border-radius: 999px !important;
     background: color-mix(in srgb, var(--sf-ink, #2c343e) 9%, transparent) !important;
     color: var(--sf-ink, #2c343e) !important;
-    font-size: 12.5px !important;
-    min-height: 32px !important;
-    padding: 5px 14px !important;
+    font-size: 11.5px !important;
+    min-height: 24px !important;
+    padding: 2px 11px !important;
     margin: 0 !important;
     cursor: pointer !important;
     opacity: 0.92 !important;
@@ -384,30 +399,29 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     opacity: 0.32 !important;
     cursor: default !important;
 }
-.sf-curl-mask {
-    position: absolute; inset: 0; overflow: hidden;
-    will-change: transform;
-    contain: layout style paint;
-    transform: translateZ(0);
-}
 .sf-paper-leaf {
     position: absolute; inset: 0;
-    background: var(--sf-curl-bg, var(--sf-paper, #e8edf2)) var(--sf-bg-img, none) center / cover no-repeat;
+    background-color: var(--sf-curl-bg, var(--sf-paper, #e8edf2));
+    background-image: var(--sf-bg-img, none);
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
     backface-visibility: hidden; -webkit-backface-visibility: hidden;
-    will-change: transform;
+    will-change: transform, clip-path;
     contain: layout style paint;
-    transform: translateZ(0);
+    transform: translate3d(0, 0, 0);
 }
-.sf-paper-leaf.sf-cover-leaf { box-shadow: 6px 0 24px rgba(0, 0, 0, 0.16); }
+.sf-paper-leaf.sf-cover-leaf { box-shadow: 6px 0 22px rgba(0, 0, 0, 0.14); }
 .sf-curl-fold {
     position: absolute; top: 0; bottom: 0; left: 0; width: 0;
     pointer-events: none; will-change: transform, opacity;
     contain: layout style;
-    transform: translateZ(0);
+    backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    transform: translate3d(0, 0, 0);
 }
 .sf-curl-back-shadow {
-    position: absolute; top: 0; bottom: 0; right: 0; width: 32px;
-    background: linear-gradient(to left, rgba(0,0,0,0.16), rgba(0,0,0,0.05) 48%, transparent);
+    position: absolute; top: 0; bottom: 0; right: 0; width: 26px;
+    background: linear-gradient(to left, rgba(0,0,0,0.13), rgba(0,0,0,0.04) 50%, transparent);
     will-change: transform, opacity;
 }
 .sf-curl-flap {
@@ -416,17 +430,17 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     background-color: var(--sf-curl-bg, var(--sf-paper, #e8edf2));
     background-image: linear-gradient(
         to right,
-        rgba(0,0,0,0.08) 0%,
-        rgba(255,255,255,0.22) 26%,
-        rgba(255,255,255,0.42) 58%,
-        rgba(0,0,0,0.04) 86%,
-        rgba(0,0,0,0.18) 100%
+        rgba(0,0,0,0.06) 0%,
+        rgba(255,255,255,0.20) 28%,
+        rgba(255,255,255,0.38) 58%,
+        rgba(0,0,0,0.03) 86%,
+        rgba(0,0,0,0.14) 100%
     );
     will-change: transform;
 }
 .sf-curl-shadow {
-    position: absolute; top: 0; bottom: 0; left: 0; width: 48px;
-    background: linear-gradient(to right, rgba(0,0,0,0.20), rgba(0,0,0,0.06) 46%, transparent);
+    position: absolute; top: 0; bottom: 0; left: 0; width: 42px;
+    background: linear-gradient(to right, rgba(0,0,0,0.16), rgba(0,0,0,0.045) 48%, transparent);
     will-change: opacity;
 }
 
