@@ -320,9 +320,9 @@
             catch { URL.revokeObjectURL(rawUrl); throw new Error('图片无法解析'); }
             const palette = extractWallpaperPalette(img);
 
-            // 超高分辨率壁纸自动生成适屏渲染图（长边 <= 1920px），大幅降低翻页时手机 GPU 显存与合成开销
+            // 高分辨率壁纸自动生成适屏渲染图（长边 <= 1280px），大幅降低长时间翻页时的 GPU 显存占用与发热降频
             let renderUrl = rawUrl;
-            const maxDim = 1920;
+            const maxDim = 1280;
             const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
             if (nw > maxDim || nh > maxDim) {
                 try {
@@ -1129,7 +1129,8 @@
             }
         }
 
-        audio.addEventListener('timeupdate', () => {
+        const syncMusicProgress = () => {
+            if (!setDlg.open) return;
             const cur = audio.currentTime || 0;
             const dur = audio.duration || 0;
             setDlg.querySelector('#sf-mu-cur-t').textContent = fmtTime(cur);
@@ -1140,7 +1141,8 @@
                 seek.value = String(cur);
             }
             renderLyricsAt(cur);
-        });
+        };
+        audio.addEventListener('timeupdate', syncMusicProgress);
         audio.addEventListener('play', updateMusicUI);
         audio.addEventListener('pause', updateMusicUI);
         audio.addEventListener('ended', () => {
@@ -1635,9 +1637,11 @@
                 if (!enabled || turning || !active) return;
                 const list = messages();
                 const idx = list.indexOf(active);
-                const neighbors = new Set([list[idx - 1], list[idx + 1]].filter(Boolean));
+                const nextMes = list[idx + 1] || null;
+                // 仅预渲染下一章且跳过含 iframe 的重型楼层，避免后台常驻多章布局拖慢长期翻页
+                const targetPreload = nextMes && !nextMes.querySelector('iframe') ? nextMes : null;
                 for (const m of list) {
-                    if (neighbors.has(m)) {
+                    if (m === targetPreload) {
                         if (!m.classList.contains('sf-preload')) {
                             m.classList.add('sf-preload');
                             applyColumnsTo(m);
@@ -1646,7 +1650,7 @@
                         m.classList.remove('sf-preload');
                     }
                 }
-            }, 300);
+            }, 360);
         }
 
         function unwrapAll() {
@@ -1764,8 +1768,9 @@
         function getSanitizedBlockClone(sourceMes) {
             const srcBlock = getViewport(sourceMes);
             if (!srcBlock) return null;
+            // 同章翻页直接复用已清洗节点，避免每次翻页重复 cloneNode(true) 导致 GC 卡顿累积
             if (messageTemplateCache && messageTemplateCache.source === sourceMes) {
-                return messageTemplateCache.clone.cloneNode(true);
+                return messageTemplateCache.clone;
             }
             const cBlock = srcBlock.cloneNode(true);
             const heavy = cBlock.querySelectorAll('script, iframe, video, audio, object, embed, .mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content');
@@ -1773,16 +1778,17 @@
             stripIdsFast(cBlock);
             cBlock.scrollLeft = 0;
             messageTemplateCache = { source: sourceMes, clone: cBlock };
-            return cBlock.cloneNode(true);
+            return cBlock;
         }
 
-        function snapshot(cachedColW = 0) {
+        function snapshot(cachedColW = 0, cachedScrollLeft = -1) {
             const srcVp = getViewport();
             if (!srcVp || !active) return null;
             const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0;
             if (!colW) return null;
-            // 直接对齐真实视口当前的 scrollLeft，确保快照与真实页文字 0 像素偏差，消除页边残影
-            const exactScroll = Math.round(srcVp.scrollLeft || (page * (colW + 40)));
+            const exactScroll = cachedScrollLeft >= 0
+                ? Math.round(cachedScrollLeft)
+                : Math.round(srcVp.scrollLeft || (page * (colW + 40)));
 
             const layer = document.createElement('div');
             layer.className = 'sf-turn-layer';
@@ -1802,11 +1808,11 @@
             const cBlock = getSanitizedBlockClone(active);
             if (cBlock) {
                 const colStr = `${colW}px`;
-                cBlock.style.setProperty('--sf-vp-w', colStr);
+                if (cBlock.style.getPropertyValue('--sf-vp-w') !== colStr) cBlock.style.setProperty('--sf-vp-w', colStr);
                 cBlock.scrollLeft = 0;
                 const cText = cBlock.querySelector('.mes_text');
                 if (cText) {
-                    cText.style.setProperty('--sf-col-w', colStr);
+                    if (cText.style.getPropertyValue('--sf-col-w') !== colStr) cText.style.setProperty('--sf-col-w', colStr);
                     if (exactScroll > 0) {
                         cText.style.setProperty('transform', `translate3d(${-exactScroll}px, 0, 0)`, 'important');
                     } else {
@@ -1828,9 +1834,15 @@
             return { layer, leaf };
         }
 
+        function applySameChapterPageFast(v, colW, tp) {
+            page = Math.max(0, Math.min(page, tp - 1));
+            if (v && colW > 0) v.scrollLeft = page * (colW + 40);
+            const nextRight = `${page + 1} / ${tp}`;
+            if (footRight.textContent !== nextRight) footRight.textContent = nextRight;
+        }
+
         function turn(dir, interactive = false) {
             if (!enabled) return false;
-            // 连续快速翻页时无缝收尾上一页动画并立刻开启下一页，不再吞掉点击
             if (turning) {
                 if (interactive) return false;
                 finishTurnImmediate();
@@ -1838,12 +1850,12 @@
             if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
             clearFollowNewMessage();
 
-            const list = messages();
-            const curIdx = list.indexOf(active);
             const mode = settings.flipMode;
 
             // 自由滚动模式下，切章直接跳转到上一章 / 下一章
             if (mode === 'scroll') {
+                const list = messages();
+                const curIdx = list.indexOf(active);
                 const target = list[curIdx + dir];
                 if (!target) {
                     if (!interactive) showToast(dir > 0 ? '已是最新一章' : '已是已加载的第一章');
@@ -1853,61 +1865,71 @@
                 return true;
             }
 
+            // 在改动 DOM 前一次性完成所有布局读取，避免强制同步回流导致“慢半拍”
+            const w = chat.clientWidth || window.innerWidth;
+            const h = chat.clientHeight || window.innerHeight;
             const colW = getExactColWidth();
             const v = getViewport();
+            const curScrollLeft = v ? v.scrollLeft : -1;
             const tp = v && colW ? Math.max(1, Math.ceil((v.scrollWidth + 32) / (colW + 40))) : totalPagesOf();
             const sameCh = page + dir >= 0 && page + dir < tp;
-            if (!sameCh && !list[curIdx + dir]) {
-                if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
-                return false;
+
+            let nextChap = null;
+            if (!sameCh) {
+                const list = messages();
+                const curIdx = list.indexOf(active);
+                nextChap = list[curIdx + dir] || null;
+                if (!nextChap) {
+                    if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
+                    return false;
+                }
             }
 
             const original = { active, page };
             const noAnim = mode === 'none';
+            const before = !noAnim ? snapshot(colW, curScrollLeft) : null;
 
-            // 统一单快照 + 真实 #chat 作为实况目标层：所有模式、正反双向均只需 1 次克隆，结束零闪烁
-            const before = !noAnim ? snapshot(colW) : null;
-
-            if (sameCh) { page += dir; layout(); }
-            else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
+            // 同章翻页走零回流快路径，不再重复扫全楼层与重排
+            if (sameCh) {
+                page += dir;
+                applySameChapterPageFast(v, colW, tp);
+            } else if (nextChap) {
+                selectMessage(nextChap, dir < 0);
+            }
 
             if (noAnim || !before) { before?.layer.remove(); return true; }
 
             document.body.classList.add('sf-turning');
-            const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-            const snapPx = val => Math.round(val * dpr) / dpr;
-
             let paint;
-            const w = before.layer.clientWidth || chat.clientWidth || window.innerWidth;
-            const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
 
             if (mode === 'curl') {
-                // 单层 clip-path 原子裁切：旧页文字纹丝不动，彻底消除双层反向平移导致的页边重影与抖动
+                // 纯 GPU 合成器双层整数像素对齐平移：零主线程重绘、零长期显存抖动、零页边重影
+                const mask = document.createElement('div');
+                mask.className = 'sf-curl-mask';
+                before.leaf.before(mask);
+                mask.append(before.leaf);
+
                 const fold = document.createElement('div');
                 fold.className = 'sf-curl-fold';
                 fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
                 before.layer.append(fold);
                 const [backShadow, flap, castShadow] = fold.children;
-                const maxFlap = Math.min(185, w * 0.34);
+                const maxFlap = Math.min(168, w * 0.32);
 
                 paint = eased => {
                     const c = Math.max(0, Math.min(1, eased));
-                    const x = snapPx(w * (dir > 0 ? 1 - c : c));
-                    if (dir > 0) {
-                        const rightClip = Math.max(0, snapPx(w - x));
-                        before.leaf.style.clipPath = `inset(0 ${rightClip}px 0 0)`;
-                    } else {
-                        const leftClip = Math.max(0, x);
-                        before.leaf.style.clipPath = `inset(0 0 0 ${leftClip}px)`;
-                    }
+                    const x = Math.round(w * (dir > 0 ? 1 - c : c));
+                    const shift = dir > 0 ? x - w : x;
+                    mask.style.transform = `translate3d(${shift}px,0,0)`;
+                    before.leaf.style.transform = `translate3d(${-shift}px,0,0)`;
                     const arch = Math.sin(Math.PI * c);
-                    const edgeFade = Math.min(1, c * 12, (1 - c) * 12);
-                    fold.style.opacity = (edgeFade <= 0.01 ? 0 : edgeFade).toFixed(3);
-                    fold.style.transform = `translate3d(${x}px, 0, 0)`;
-                    const flapW = snapPx(Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.68))));
+                    const edgeFade = c <= 0.004 || c >= 0.996 ? 0 : Math.min(1, c * 14, (1 - c) * 14);
+                    fold.style.opacity = edgeFade.toFixed(3);
+                    fold.style.transform = `translate3d(${x}px,0,0)`;
+                    const flapW = Math.round(Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.72))));
                     flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
-                    backShadow.style.transform = `translate3d(${-flapW}px, 0, 0)`;
-                    const shade = Math.min(1, arch * 1.35).toFixed(3);
+                    backShadow.style.transform = `translate3d(${-flapW}px,0,0)`;
+                    const shade = Math.min(1, arch * 1.3).toFixed(3);
                     backShadow.style.opacity = shade;
                     castShadow.style.opacity = shade;
                 };
@@ -1915,7 +1937,7 @@
                 const vertical = mode === 'vertical';
                 const dist = vertical ? h : w;
                 const mv = a => {
-                    const s = snapPx(a);
+                    const s = Math.round(a);
                     return vertical ? `translate3d(0,${s}px,0)` : `translate3d(${s}px,0,0)`;
                 };
 
@@ -1928,21 +1950,21 @@
                         };
                     } else {
                         before.layer.classList.add('is-under');
-                        chat.style.setProperty('z-index', '5', 'important');
-                        chat.style.setProperty('box-shadow', '6px 0 22px rgba(0, 0, 0, 0.14)', 'important');
+                        chat.style.zIndex = '5';
+                        chat.style.boxShadow = '6px 0 22px rgba(0, 0, 0, 0.14)';
                         paint = e => {
                             const c = Math.max(0, Math.min(1, e));
-                            chat.style.setProperty('transform', mv((c - 1) * dist), 'important');
+                            chat.style.transform = mv((c - 1) * dist);
                         };
                     }
                 } else {
                     before.layer.classList.add('is-under');
-                    chat.style.setProperty('z-index', '5', 'important');
+                    chat.style.zIndex = '5';
                     paint = e => {
                         const c = Math.max(0, Math.min(1, e));
-                        const shift = snapPx(dir * c * dist);
+                        const shift = Math.round(dir * c * dist);
                         before.leaf.style.transform = mv(-shift);
-                        chat.style.setProperty('transform', mv(dir * dist - shift), 'important');
+                        chat.style.transform = mv(dir * dist - shift);
                     };
                 }
             }
@@ -1959,22 +1981,8 @@
             };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
-            const dur = mode === 'curl' ? 440 : 350;
-            // 标准三次贝塞尔缓动 cubic-bezier(0.30, 0.08, 0.22, 1.0)：起势轻抬、中段顺滑扫过、落页柔和
-            const easeTap = t => {
-                if (t <= 0) return 0;
-                if (t >= 1) return 1;
-                let u = t;
-                for (let i = 0; i < 5; i++) {
-                    const x = ((1 - 3 * 0.22 + 3 * 0.30) * u + (3 * 0.22 - 6 * 0.30)) * u * u + 3 * 0.30 * u;
-                    const dx = (3 * (1 - 3 * 0.22 + 3 * 0.30) * u + 2 * (3 * 0.22 - 6 * 0.30)) * u + 3 * 0.30;
-                    if (Math.abs(dx) < 1e-5) break;
-                    u = Math.max(0, Math.min(1, u - (x - t) / dx));
-                }
-                return ((1 - 3 * 1.0 + 3 * 0.08) * u + (3 * 1.0 - 6 * 0.08)) * u * u + 3 * 0.08 * u;
-            };
-            // 拖动松手延续手指初速度，使用舒缓的减速曲线
-            const easeRelease = t => 1 - Math.pow(1 - t, 2.4);
+            const dur = mode === 'curl' ? 340 : 270;
+            const easeOut = t => 1 - Math.pow(1 - t, 2.8);
 
             if (interactive) {
                 cur.rollback = () => {
@@ -1984,13 +1992,13 @@
                 cur.finish = (from, commit, velocity = 0) => {
                     const targetVal = commit ? 1 : 0;
                     const remain = Math.abs(targetVal - from);
-                    const speedBoost = Math.min(0.32, Math.max(0, velocity) * 0.2);
-                    const fDur = Math.max(150, Math.round((150 + 230 * remain) * (1 - speedBoost)));
+                    const speedBoost = Math.min(0.35, Math.max(0, velocity) * 0.22);
+                    const fDur = Math.max(115, Math.round((120 + 180 * remain) * (1 - speedBoost)));
                     let begin = 0;
                     const step = now => {
                         if (!begin) begin = now;
                         const t = Math.min(1, (now - begin) / fDur);
-                        paint(from + (targetVal - from) * easeRelease(t));
+                        paint(from + (targetVal - from) * easeOut(t));
                         if (t < 1) rafId = requestAnimationFrame(step);
                         else {
                             if (!commit) cur.rollback?.();
@@ -2002,13 +2010,12 @@
                 };
                 paint(0);
             } else {
-                // 在下一帧 rAF 正式启动计时，避免快照与排版耗时占用首帧导致跳帧卡顿
                 paint(0);
                 let started = 0;
                 const render = now => {
                     if (!started) started = now;
                     const t = Math.min(1, (now - started) / dur);
-                    paint(easeTap(t));
+                    paint(easeOut(t));
                     if (t < 1) rafId = requestAnimationFrame(render);
                     else cleanupTurn();
                 };
@@ -2077,6 +2084,7 @@
                 if (dirDlg.open) dirDlg.close();
                 document.body.classList.remove('sf-top-open', 'sf-bot-open', 'sf-kb-open');
                 clearBottomInline(document.getElementById('form_sheld'));
+                pendingSyncAfterTurn = false;
                 header.remove();
                 footer.remove();
                 unwrapAll();
@@ -2263,6 +2271,7 @@
             } catch {
                 try { setDlg.show(); } catch {}
             }
+            syncMusicProgress();
         }
 
         setDlg.addEventListener('click', e => {
@@ -2873,25 +2882,32 @@
 
         /* ---- 监听 DOM 与酒馆事件（忽略页眉页脚自身更新，彻底杜绝翻页反馈死循环） ---- */
         new MutationObserver(mutations => {
-            let hasContentChange = false;
+            let needsLayout = false;
+            let listChanged = false;
             for (const m of mutations) {
                 const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
                 if (!t || header.contains(t) || footer.contains(t)) continue;
-                hasContentChange = true;
+                if (m.target === chat && m.type === 'childList') {
+                    listChanged = true;
+                    needsLayout = true;
+                    continue;
+                }
                 const mes = t.closest?.('.mes[mesid]');
                 if (mes) {
                     wordCountCache.delete(mes);
                     wrappedSigCache.delete(mes);
-                    if (mes === active) invalidateTemplate();
+                    if (mes === active) {
+                        invalidateTemplate();
+                        needsLayout = true;
+                    }
                 }
             }
-            if (!hasContentChange) return;
-            if (dirDlg.open) {
+            if (listChanged && dirDlg.open) {
                 const sig = messages().map(m => m.getAttribute('mesid')).join(',');
                 if (sig !== dirSig) renderDirectory();
                 else updateLoadBtn();
             }
-            if (!enabled || document.body.classList.contains('sf-kb-open')) return;
+            if (!needsLayout || !enabled || document.body.classList.contains('sf-kb-open')) return;
             if (turning) { pendingSyncAfterTurn = true; return; }
             schedule();
         }).observe(chat, { childList: true, subtree: true, characterData: true });
