@@ -42,12 +42,13 @@
         const DEFAULTS = {
             paper: '#f3efe6',
             ink: '#322d26',
+            quote: '#7c5c3e',
             uiTheme: 'light',       // 'light' | 'dark'
             fontSize: 17,
             lineHeight: 1.9,
             paraGap: 0.95,
             firstIndent: false,
-            statusScale: 0.78,
+            statusScale: 0.68,
             leftSpace: 24,
             rightSpace: 24,
             topSpace: 10,
@@ -62,12 +63,12 @@
         };
 
         const THEMES = [
-            { name: '素宣白', paper: '#f3efe6', ink: '#322d26' },
-            { name: '暖杏黄', paper: '#e7dac2', ink: '#3e3326' },
-            { name: '雾蓝纸', paper: '#d4dae0', ink: '#2d3540' },
-            { name: '竹影绿', paper: '#d6e2d3', ink: '#263529' },
-            { name: '焦糖夜', paper: '#1e1c1a', ink: '#d6cfc5' },
-            { name: '深石板', paper: '#1c2026', ink: '#c8d0da' }
+            { name: '素宣白', paper: '#f3efe6', ink: '#322d26', quote: '#7c5c3e' },
+            { name: '暖杏黄', paper: '#e7dac2', ink: '#3e3326', quote: '#8a5a36' },
+            { name: '雾蓝纸', paper: '#d4dae0', ink: '#2d3540', quote: '#4b6584' },
+            { name: '竹影绿', paper: '#d6e2d3', ink: '#263529', quote: '#3d6b4c' },
+            { name: '焦糖夜', paper: '#1e1c1a', ink: '#d6cfc5', quote: '#c8a682' },
+            { name: '深石板', paper: '#1c2026', ink: '#c8d0da', quote: '#8fa8c8' }
         ];
 
         const FLIPS = [
@@ -97,9 +98,22 @@
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
-        if (!Number.isFinite(Number(settings.statusScale)) || Math.abs(Number(settings.statusScale) - 0.68) < 0.001) settings.statusScale = 0.78;
-        settings.statusScale = Math.min(1, Math.max(0.4, Number(settings.statusScale)));
+        if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.68;
+        settings.statusScale = Math.min(1, Math.max(0.35, Number(settings.statusScale)));
         settings.firstIndent = !!settings.firstIndent;
+        function normalizeHexColor(raw) {
+            const cleaned = String(raw || '').trim().replace(/^#+/, '');
+            if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+                return '#' + cleaned.split('').map(c => c + c).join('').toLowerCase();
+            }
+            if (/^[0-9a-fA-F]{6}$/.test(cleaned) || /^[0-9a-fA-F]{8}$/.test(cleaned)) {
+                return '#' + cleaned.toLowerCase();
+            }
+            return null;
+        }
+        settings.paper = normalizeHexColor(settings.paper) || DEFAULTS.paper;
+        settings.ink = normalizeHexColor(settings.ink) || DEFAULTS.ink;
+        settings.quote = normalizeHexColor(settings.quote) || DEFAULTS.quote;
 
         let enabled = false;
         let active = null;
@@ -341,10 +355,29 @@
                     </div>
                 </div>
                 <div>
-                    <div class="sf-sec-title">自定义调色</div>
+                    <div class="sf-sec-title">自定义调色（输入十六进制色值）</div>
                     <div class="sf-color-row">
-                        <label class="sf-color-chip"><span>纸张底色</span><input type="color" name="paper"></label>
-                        <label class="sf-color-chip"><span>正文墨色</span><input type="color" name="ink"></label>
+                        <label class="sf-color-chip">
+                            <span>纸张底色</span>
+                            <span class="sf-hex-box">
+                                <span class="sf-hex-prefix">#</span>
+                                <input type="text" class="sf-hex-input" name="paper" maxlength="9" autocomplete="off" spellcheck="false" placeholder="f3efe6">
+                            </span>
+                        </label>
+                        <label class="sf-color-chip">
+                            <span>正文颜色</span>
+                            <span class="sf-hex-box">
+                                <span class="sf-hex-prefix">#</span>
+                                <input type="text" class="sf-hex-input" name="ink" maxlength="9" autocomplete="off" spellcheck="false" placeholder="322d26">
+                            </span>
+                        </label>
+                        <label class="sf-color-chip">
+                            <span>引用颜色</span>
+                            <span class="sf-hex-box">
+                                <span class="sf-hex-prefix">#</span>
+                                <input type="text" class="sf-hex-input" name="quote" maxlength="9" autocomplete="off" spellcheck="false" placeholder="f58170">
+                            </span>
+                        </label>
                     </div>
                 </div>
             </div>
@@ -398,7 +431,7 @@
                     </div>
                     <div class="sf-slider-item">
                         <div class="sf-slider-head"><span>状态栏大小（翻页模式）</span><output data-out="statusScale"></output></div>
-                        <input type="range" name="statusScale" min="0.4" max="1" step="0.02">
+                        <input type="range" name="statusScale" min="0.35" max="1" step="0.05">
                     </div>
                 </div>
                 <div>
@@ -1898,6 +1931,7 @@
             const pal = getActivePalette();
             s.setProperty('--sf-paper', settings.paper);
             s.setProperty('--sf-ink', settings.ink);
+            s.setProperty('--sf-quote', settings.quote);
             s.setProperty('--sf-top-bg', pal.top);
             s.setProperty('--sf-bot-bg', pal.bot);
             s.setProperty('--sf-curl-bg', pal.mid);
@@ -1936,8 +1970,12 @@
             uiBtn.innerHTML = settings.uiTheme === 'dark' ? ICONS.moon : ICONS.sun;
             uiBtn.title = settings.uiTheme === 'dark' ? '当前夜间面板，点击切换日间' : '当前日间面板，点击切换夜间';
 
-            setDlg.querySelector('[name="paper"]').value = settings.paper;
-            setDlg.querySelector('[name="ink"]').value = settings.ink;
+            ['paper', 'ink', 'quote'].forEach(k => {
+                const inp = setDlg.querySelector(`[name="${k}"]`);
+                if (inp && document.activeElement !== inp) {
+                    inp.value = String(settings[k] || '').replace(/^#/, '');
+                }
+            });
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
             setDlg.querySelector('[name="firstIndent"]').checked = !!settings.firstIndent;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
@@ -1954,7 +1992,12 @@
             });
             setDlg.querySelectorAll('[data-theme]').forEach(btn => {
                 const t = THEMES[Number(btn.dataset.theme)];
-                btn.setAttribute('aria-pressed', String(!settings.backgroundEnabled && t.paper === settings.paper && t.ink === settings.ink));
+                btn.setAttribute('aria-pressed', String(
+                    !settings.backgroundEnabled &&
+                    t.paper.toLowerCase() === settings.paper.toLowerCase() &&
+                    t.ink.toLowerCase() === settings.ink.toLowerCase() &&
+                    t.quote.toLowerCase() === settings.quote.toLowerCase()
+                ));
             });
             setDlg.querySelectorAll('[data-align]').forEach(btn => {
                 btn.setAttribute('aria-pressed', String(btn.dataset.align === settings.textAlign));
@@ -2040,7 +2083,7 @@
             const themeBtn = e.target.closest('[data-theme]');
             if (themeBtn) {
                 const t = THEMES[Number(themeBtn.dataset.theme)];
-                settings.paper = t.paper; settings.ink = t.ink; settings.backgroundEnabled = false;
+                settings.paper = t.paper; settings.ink = t.ink; settings.quote = t.quote; settings.backgroundEnabled = false;
                 saveSettings(); applyAppearance(); renderBgGrid();
                 return;
             }
@@ -2076,9 +2119,34 @@
             }
         });
 
-        ['paper', 'ink'].forEach(k => {
-            setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
-                settings[k] = e.target.value; saveSettings(); applyAppearance();
+        ['paper', 'ink', 'quote'].forEach(k => {
+            const inp = setDlg.querySelector(`[name="${k}"]`);
+            if (!inp) return;
+            inp.addEventListener('keydown', e => {
+                e.stopPropagation();
+                if (e.key === 'Enter') inp.blur();
+            });
+            inp.addEventListener('input', e => {
+                const raw = e.target.value.replace(/#/g, '');
+                if (raw !== e.target.value) e.target.value = raw;
+                const hex = normalizeHexColor(raw);
+                if (hex) {
+                    settings[k] = hex;
+                    saveSettings();
+                    applyAppearance();
+                }
+            });
+            inp.addEventListener('blur', e => {
+                const hex = normalizeHexColor(e.target.value);
+                if (hex) {
+                    settings[k] = hex;
+                    e.target.value = hex.slice(1);
+                    saveSettings();
+                    applyAppearance();
+                } else {
+                    e.target.value = String(settings[k] || '').replace(/^#/, '');
+                    showToast('请输入 3 位或 6 位十六进制色值，如 f58170');
+                }
             });
         });
         ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale'].forEach(k => {
