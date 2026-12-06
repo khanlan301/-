@@ -1,11 +1,11 @@
 {
-  "display_name": "小说阅读器·轻量版",
+  "display_name": "小说阅读器",
   "loading_order": 100,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "css": "style.css",
   "author": "Local",
-  "version": "2.0.4",
+  "version": "1.0.25",
   "homePage": "https://github.com/local/folio-reader"
 }
