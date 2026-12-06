@@ -55,6 +55,8 @@
             bottomSpace: 10,
             textAlign: 'justify',   // 'left' | 'justify' | 'right'
             flipMode: 'curl',
+            curlStyle: 'free',      // 'free' | 'flat' | 'corner'
+            flipDuration: 520,
             hideFloat: false,
             backgroundId: null,
             backgroundEnabled: false,
@@ -86,6 +88,12 @@
             ['right', '右对齐']
         ];
 
+        const CURL_STYLES = [
+            ['free', '自由折角'],
+            ['flat', '平翻'],
+            ['corner', '固定折角']
+        ];
+
         const settings = Object.assign({}, DEFAULTS);
         try {
             const rawSaved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -96,6 +104,9 @@
             }
         } catch {}
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
+        if (!['free', 'flat', 'corner'].includes(settings.curlStyle)) settings.curlStyle = 'free';
+        if (!Number.isFinite(Number(settings.flipDuration))) settings.flipDuration = 520;
+        settings.flipDuration = Math.min(760, Math.max(260, Math.round(Number(settings.flipDuration))));
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
         if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.68;
@@ -443,6 +454,18 @@
                     <div class="sf-sec-title">翻页动效</div>
                     <div class="sf-flip-grid">
                         ${FLIPS.map(([m, l]) => `<button type="button" class="sf-flip-btn" data-flip="${m}" aria-pressed="false">${l}</button>`).join('')}
+                    </div>
+                </div>
+                <div class="sf-card-box">
+                    <div class="sf-ctrl-row">
+                        <span>仿真手感</span>
+                        <div class="sf-align-group">
+                            ${CURL_STYLES.map(([v, l]) => `<button type="button" class="sf-align-btn" data-curl-style="${v}" aria-pressed="false">${l}</button>`).join('')}
+                        </div>
+                    </div>
+                    <div class="sf-slider-item">
+                        <div class="sf-slider-head"><span>翻页柔和时长</span><output data-out="flipDuration"></output></div>
+                        <input type="range" name="flipDuration" min="260" max="760" step="20">
                     </div>
                 </div>
                 <button type="button" class="sf-ghost-btn" data-act="reset-typo">恢复默认排版</button>
@@ -1706,7 +1729,7 @@
             return { layer, leaf };
         }
 
-        function turn(dir, interactive = false) {
+        function turn(dir, interactive = false, touchYRatio = 0.5) {
             if (!enabled || turning) return false;
             if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
             clearFollowNewMessage();
@@ -1790,27 +1813,35 @@
                     : '<div class="sf-curl-cast-shadow is-left"></div><div class="sf-curl-spine is-right"></div>';
                 before.layer.append(fold);
 
-                paint = eased => {
+                const calcTilt = ry => {
+                    const st = settings.curlStyle || 'free';
+                    if (st === 'flat') return 0;
+                    if (st === 'corner') return 0.92;
+                    // 自由折角：中段区域（36% ~ 64%）自动平翻；靠下为下折角，靠上为上折角
+                    const y = Math.max(0, Math.min(1, Number.isFinite(ry) ? ry : 0.5));
+                    if (y >= 0.36 && y <= 0.64) return 0;
+                    if (y > 0.64) return Math.min(1, (y - 0.64) / 0.28);
+                    return -Math.min(1, (0.36 - y) / 0.28);
+                };
+                let curTilt = calcTilt(touchYRatio);
+
+                paint = (eased, liveRy = null) => {
                     const c = Math.max(0, Math.min(1, eased));
-                    // 倾角随翻页进度柔和收直（23° -> 11°），还原真实实体书斜角掀页手感
-                    const deg = 23 - 12 * c;
-                    const rad = deg * Math.PI / 180;
+                    if (liveRy !== null && settings.curlStyle === 'free') {
+                        const targetTilt = calcTilt(liveRy);
+                        curTilt += (targetTilt - curTilt) * 0.28;
+                    }
+                    // 折角倾角在翻页中后段自然收平，平翻时全程保持 0°
+                    const deg = curTilt * (22 - 11 * c);
+                    const rotDeg = dir > 0 ? deg : -deg;
+                    const rad = rotDeg * Math.PI / 180;
                     const cosP = Math.cos(rad);
                     const sinP = Math.sin(rad);
-                    const maxProj = w * cosP + h * sinP;
-
-                    let x0, y0, rotDeg;
-                    if (dir > 0) {
-                        const p = maxProj * (1 - c);
-                        x0 = p * cosP;
-                        y0 = p * sinP;
-                        rotDeg = deg;
-                    } else {
-                        const p = h * sinP - c * maxProj;
-                        x0 = -p * cosP;
-                        y0 = p * sinP;
-                        rotDeg = -deg;
-                    }
+                    const pMin = Math.min(0, h * sinP);
+                    const pMax = w * cosP + Math.max(0, h * sinP);
+                    const p = dir > 0 ? (pMax - c * (pMax - pMin)) : (pMin + c * (pMax - pMin));
+                    const x0 = p * cosP;
+                    const y0 = p * sinP;
 
                     const maskTf = `translate3d(${x0.toFixed(2)}px,${y0.toFixed(2)}px,0) rotate(${rotDeg.toFixed(3)}deg)`;
                     const invRot = (-rotDeg).toFixed(3);
@@ -1871,12 +1902,17 @@
             };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
+            // 正弦-三次混合柔和缓动：起手舒缓有阻尼、中段清晰展示纸背文字影子、收尾轻柔落定
+            const easeSmooth = t => 0.48 * (0.5 - 0.5 * Math.cos(Math.PI * t)) + 0.52 * (1 - Math.pow(1 - t, 2.35));
+            const easeOutSoft = t => 1 - Math.pow(1 - t, 2.6);
+
             const started = performance.now();
-            const dur = mode === 'curl' ? 340 : 220;
+            const baseDur = Math.min(760, Math.max(260, Number(settings.flipDuration) || 520));
+            const dur = mode === 'curl' ? baseDur : Math.round(baseDur * 0.68);
 
             function render(now) {
                 const t = Math.min(1, (now - started) / dur);
-                paint(1 - Math.pow(1 - t, 3.2));
+                paint(easeSmooth(t));
                 if (t < 1) rafId = requestAnimationFrame(render);
                 else cleanupTurn();
             }
@@ -1888,11 +1924,12 @@
                 cur.dragTo = paint;
                 cur.finish = (from, commit) => {
                     const targetVal = commit ? 1 : 0;
-                    const fDur = Math.max(95, Math.round(105 + 125 * Math.abs(targetVal - from)));
+                    const remain = Math.abs(targetVal - from);
+                    const fDur = Math.max(180, Math.round(dur * (0.34 + 0.58 * remain)));
                     const begin = performance.now();
                     const step = now => {
                         const t = Math.min(1, (now - begin) / fDur);
-                        paint(from + (targetVal - from) * (1 - Math.pow(1 - t, 3)));
+                        paint(from + (targetVal - from) * easeOutSoft(t));
                         if (t < 1) rafId = requestAnimationFrame(step);
                         else {
                             if (!commit) cur.rollback?.();
@@ -2051,8 +2088,9 @@
             setDlg.querySelector('[data-out="bottomSpace"]').textContent = settings.bottomSpace + 'px';
             setDlg.querySelector('[data-out="paraGap"]').textContent = settings.paraGap.toFixed(2) + 'em';
             setDlg.querySelector('[data-out="statusScale"]').textContent = Math.round(settings.statusScale * 100) + '%';
+            setDlg.querySelector('[data-out="flipDuration"]').textContent = settings.flipDuration + 'ms';
 
-            ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale'].forEach(k => {
+            ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale', 'flipDuration'].forEach(k => {
                 setDlg.querySelector(`[name="${k}"]`).value = String(settings[k]);
             });
             setDlg.querySelectorAll('[data-theme]').forEach(btn => {
@@ -2064,6 +2102,9 @@
             });
             setDlg.querySelectorAll('[data-flip]').forEach(btn => {
                 btn.setAttribute('aria-pressed', String(btn.dataset.flip === settings.flipMode));
+            });
+            setDlg.querySelectorAll('[data-curl-style]').forEach(btn => {
+                btn.setAttribute('aria-pressed', String(btn.dataset.curlStyle === settings.curlStyle));
             });
         }
 
@@ -2163,6 +2204,8 @@
             }
             const flipBtn = e.target.closest('[data-flip]');
             if (flipBtn) { settings.flipMode = flipBtn.dataset.flip; saveSettings(); applyAppearance(); return; }
+            const curlStyleBtn = e.target.closest('[data-curl-style]');
+            if (curlStyleBtn) { settings.curlStyle = curlStyleBtn.dataset.curlStyle; saveSettings(); applyAppearance(); return; }
 
             const act = e.target.closest('[data-act]')?.dataset.act;
             if (act === 'close') setDlg.close();
@@ -2174,7 +2217,7 @@
             }
             else if (act === 'open-dir') { setDlg.close(); openDirectory(); }
             else if (act === 'reset-typo') {
-                ['fontSize', 'lineHeight', 'paraGap', 'firstIndent', 'statusScale', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
+                ['fontSize', 'lineHeight', 'paraGap', 'firstIndent', 'statusScale', 'curlStyle', 'flipDuration', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
                 saveSettings(); applyAppearance(); showToast('已恢复默认排版');
             }
         });
@@ -2184,7 +2227,7 @@
                 settings[k] = e.target.value; saveSettings(); applyAppearance();
             });
         });
-        ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale'].forEach(k => {
+        ['leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'paraGap', 'statusScale', 'flipDuration'].forEach(k => {
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
                 settings[k] = Number(e.target.value); saveSettings(); applyAppearance();
             });
@@ -2511,6 +2554,8 @@
             const vertical = settings.flipMode === 'vertical';
             drag = {
                 id: e.pointerId, x: e.clientX, y: e.clientY,
+                rectTop: rect.top, rectHeight: rect.height,
+                ry: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
                 lastPos: vertical ? e.clientY : e.clientX,
                 lastTime: performance.now(), velocity: 0,
                 span: vertical ? Math.max(220, rect.height * 0.72) : Math.max(200, rect.width * 0.82),
@@ -2530,7 +2575,7 @@
                 drag.dir = primary < 0 ? 1 : -1;
                 window.getSelection?.()?.removeAllRanges();
                 if (!drag.noAnim) {
-                    if (!turn(drag.dir, true) || !turning?.dragTo) { drag = null; return; }
+                    if (!turn(drag.dir, true, drag.ry) || !turning?.dragTo) { drag = null; return; }
                 }
                 try { chat.setPointerCapture(e.pointerId); } catch {}
             }
@@ -2541,11 +2586,12 @@
                 drag.lastPos = curPos; drag.lastTime = now;
             }
             drag.val = Math.max(0, Math.min(1, -primary * drag.dir / drag.span));
+            drag.ry = Math.max(0, Math.min(1, (e.clientY - drag.rectTop) / drag.rectHeight));
             if (!drag.raf) {
                 drag.raf = requestAnimationFrame(() => {
                     if (!drag) return;
                     drag.raf = 0;
-                    turning?.dragTo?.(drag.val);
+                    turning?.dragTo?.(drag.val, drag.ry);
                 });
             }
             if (e.cancelable) e.preventDefault();
@@ -2588,8 +2634,8 @@
                 else if (ry > 0.66) turn(1);
                 else openSettings();
             } else {
-                if (rx < 0.32) turn(-1);
-                else if (rx > 0.68) turn(1);
+                if (rx < 0.32) turn(-1, false, ry);
+                else if (rx > 0.68) turn(1, false, ry);
                 else openSettings();
             }
         });
