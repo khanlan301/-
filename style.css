@@ -76,9 +76,6 @@ body.sf-reading .sf-chat-clone {
     -webkit-user-select: none !important;
 }
 
-body.sf-reading .sf-chat-clone {
-    background: transparent !important;
-}
 body.sf-reading #chat > :not(.sf-active):not(.sf-preload):not(#sf-header):not(#sf-footer) {
     display: none !important;
 }
@@ -402,13 +399,6 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     opacity: 0.32 !important;
     cursor: default !important;
 }
-.sf-curl-mask {
-    position: absolute; inset: 0; overflow: hidden;
-    will-change: transform;
-    contain: layout style paint;
-    backface-visibility: hidden; -webkit-backface-visibility: hidden;
-    transform: translate3d(0, 0, 0);
-}
 .sf-paper-leaf {
     position: absolute; inset: 0;
     background-color: var(--sf-curl-bg, var(--sf-paper, #e8edf2));
@@ -417,7 +407,7 @@ body.sf-reading.sf-scroll-mode #sf-footer > #sf-scroll-nav {
     background-size: cover;
     background-repeat: no-repeat;
     backface-visibility: hidden; -webkit-backface-visibility: hidden;
-    will-change: transform;
+    will-change: transform, clip-path;
     contain: layout style paint;
     transform: translate3d(0, 0, 0);
 }
