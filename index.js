@@ -47,7 +47,7 @@
             lineHeight: 1.9,
             paraGap: 0.95,
             firstIndent: false,
-            statusScale: 0.68,
+            statusScale: 0.78,
             leftSpace: 24,
             rightSpace: 24,
             topSpace: 10,
@@ -97,8 +97,8 @@
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
-        if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.68;
-        settings.statusScale = Math.min(1, Math.max(0.35, Number(settings.statusScale)));
+        if (!Number.isFinite(Number(settings.statusScale)) || Math.abs(Number(settings.statusScale) - 0.68) < 0.001) settings.statusScale = 0.78;
+        settings.statusScale = Math.min(1, Math.max(0.4, Number(settings.statusScale)));
         settings.firstIndent = !!settings.firstIndent;
 
         let enabled = false;
@@ -398,7 +398,7 @@
                     </div>
                     <div class="sf-slider-item">
                         <div class="sf-slider-head"><span>状态栏大小（翻页模式）</span><output data-out="statusScale"></output></div>
-                        <input type="range" name="statusScale" min="0.35" max="1" step="0.05">
+                        <input type="range" name="statusScale" min="0.4" max="1" step="0.02">
                     </div>
                 </div>
                 <div>
