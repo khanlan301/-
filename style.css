@@ -35,18 +35,11 @@ body.sf-reading.sf-turning #chat{will-change:transform !important;backface-visib
 .sf-turn-layer{position:absolute !important;inset:0 !important;z-index:80 !important;pointer-events:none !important;overflow:hidden !important;contain:strict !important;isolation:isolate !important}
 .sf-turn-layer.is-under{z-index:2 !important}
 .sf-turn-layer .mes_text *{animation:none !important;transition:none !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
-.sf-curl-mask{position:absolute;inset:0;overflow:hidden;will-change:transform;contain:layout style paint;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translate3d(0,0,0)}
-.sf-paper-leaf{position:absolute;inset:0;background-color:var(--sf-curl-bg,var(--sf-paper,#e8edf2));background-image:var(--sf-bg-img,none);background-position:center;background-size:cover;background-repeat:no-repeat;backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform;contain:layout style paint;transform:translate3d(0,0,0)}
+.sf-paper-leaf{position:absolute;inset:0;background-color:var(--sf-curl-bg,var(--sf-paper,#e8edf2));background-image:var(--sf-bg-img,none);background-position:center;background-size:cover;background-repeat:no-repeat;backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform;contain:layout style;transform:translate3d(0,0,0)}
 .sf-paper-leaf.sf-cover-leaf{box-shadow:6px 0 22px rgba(0,0,0,0.14)}
-.sf-curl-flap-outer{position:absolute;inset:0;overflow:hidden;pointer-events:none;will-change:transform,opacity;contain:layout style paint;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translate3d(0,0,0)}
-.sf-curl-flap-inner{position:absolute;inset:0;overflow:hidden;pointer-events:none;will-change:transform;contain:layout style paint;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translate3d(0,0,0)}
-.sf-curl-back-paper{position:absolute;inset:0;background-color:var(--sf-curl-bg,var(--sf-paper,#e8edf2))}
-.sf-curl-back-content{position:absolute;inset:0;transform-origin:0 0;opacity:0.27;pointer-events:none;will-change:transform;contain:layout style paint;backface-visibility:hidden;-webkit-backface-visibility:hidden}
-body.sf-reading .sf-curl-back-content>.sf-chat-clone{background:transparent !important;background-image:none !important}
-.sf-curl-back-sheen{position:absolute;top:0;bottom:0;left:0;width:100px;transform-origin:left center;pointer-events:none;will-change:transform;background-image:linear-gradient(to right,rgba(0,0,0,0.15) 0%,rgba(255,255,255,0.16) 14%,rgba(255,255,255,0.42) 48%,rgba(255,255,255,0.10) 76%,rgba(0,0,0,0.07) 90%,rgba(0,0,0,0.22) 100%)}
-.sf-curl-fold{position:absolute;top:0;bottom:0;left:0;width:0;pointer-events:none;will-change:transform,opacity;contain:layout style;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translate3d(0,0,0)}
-.sf-curl-back-shadow{position:absolute;top:0;bottom:0;right:0;width:26px;background:linear-gradient(to left,rgba(0,0,0,0.18),rgba(0,0,0,0.05) 48%,transparent);will-change:transform,opacity}
-.sf-curl-shadow{position:absolute;top:0;bottom:0;left:0;width:44px;background:linear-gradient(to right,rgba(0,0,0,0.23),rgba(0,0,0,0.07) 44%,transparent);will-change:opacity}
+.sf-curl-in-edge{position:absolute;inset:0;pointer-events:none;will-change:transform;contain:layout style;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translate3d(0,0,0)}
+.sf-curl-ridge{position:absolute;top:0;bottom:0;right:0;width:44px;pointer-events:none;will-change:opacity;background:linear-gradient(to right,transparent 0%,rgba(0,0,0,0.035) 26%,rgba(255,255,255,0.34) 64%,rgba(0,0,0,0.06) 86%,rgba(0,0,0,0.18) 100%)}
+.sf-curl-cast{position:absolute;top:0;bottom:0;left:100%;width:38px;pointer-events:none;will-change:opacity;background:linear-gradient(to right,rgba(0,0,0,0.22) 0%,rgba(0,0,0,0.07) 44%,transparent 100%)}
 body.sf-reading.sf-scroll-mode #chat{touch-action:pan-y !important;row-gap:4px !important;padding-top:calc(6px + var(--sf-sat,0px)) !important;padding-bottom:calc(8px + var(--sf-sab,0px)) !important}
 body.sf-reading.sf-scroll-mode #chat>#sf-header{min-height:26px !important}
 body.sf-reading.sf-scroll-mode #sf-info-btn{height:26px !important}
