@@ -46,7 +46,8 @@
             fontSize: 17,
             lineHeight: 1.9,
             paraGap: 0.95,
-            statusScale: 0.8,
+            firstIndent: false,
+            statusScale: 0.68,
             leftSpace: 24,
             rightSpace: 24,
             topSpace: 10,
@@ -96,8 +97,9 @@
         if (!['curl', 'cover', 'slide', 'vertical', 'scroll', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!['left', 'justify', 'right'].includes(settings.textAlign)) settings.textAlign = 'justify';
         if (!['light', 'dark'].includes(settings.uiTheme)) settings.uiTheme = 'light';
-        if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.8;
-        settings.statusScale = Math.min(1, Math.max(0.45, Number(settings.statusScale)));
+        if (!Number.isFinite(Number(settings.statusScale))) settings.statusScale = 0.68;
+        settings.statusScale = Math.min(1, Math.max(0.35, Number(settings.statusScale)));
+        settings.firstIndent = !!settings.firstIndent;
 
         let enabled = false;
         let active = null;
@@ -370,6 +372,10 @@
                             ${ALIGNS.map(([v, l]) => `<button type="button" class="sf-align-btn" data-align="${v}" aria-pressed="false">${l}</button>`).join('')}
                         </div>
                     </div>
+                    <label class="sf-ctrl-row" style="cursor:pointer;">
+                        <span>首行缩进</span>
+                        <input type="checkbox" class="sf-switch" name="firstIndent">
+                    </label>
                     <div class="sf-slider-item">
                         <div class="sf-slider-head"><span>左边留白</span><output data-out="leftSpace"></output></div>
                         <input type="range" name="leftSpace" min="8" max="80" step="2">
@@ -391,8 +397,8 @@
                         <input type="range" name="paraGap" min="0" max="2" step="0.05">
                     </div>
                     <div class="sf-slider-item">
-                        <div class="sf-slider-head"><span>状态栏大小</span><output data-out="statusScale"></output></div>
-                        <input type="range" name="statusScale" min="0.45" max="1" step="0.05">
+                        <div class="sf-slider-head"><span>状态栏大小（翻页模式）</span><output data-out="statusScale"></output></div>
+                        <input type="range" name="statusScale" min="0.35" max="1" step="0.05">
                     </div>
                 </div>
                 <div>
@@ -1901,6 +1907,7 @@
             s.setProperty('--sf-line-height', String(settings.lineHeight));
             s.setProperty('--sf-para-gap', settings.paraGap + 'em');
             s.setProperty('--sf-status-scale', String(settings.statusScale));
+            s.setProperty('--sf-text-indent', settings.firstIndent ? '2em' : '0em');
             s.setProperty('--sf-left-space', settings.leftSpace + 'px');
             s.setProperty('--sf-right-space', settings.rightSpace + 'px');
             s.setProperty('--sf-top-space', settings.topSpace + 'px');
@@ -1932,6 +1939,7 @@
             setDlg.querySelector('[name="paper"]').value = settings.paper;
             setDlg.querySelector('[name="ink"]').value = settings.ink;
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
+            setDlg.querySelector('[name="firstIndent"]').checked = !!settings.firstIndent;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
             setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
             setDlg.querySelector('[data-out="leftSpace"]').textContent = settings.leftSpace + 'px';
@@ -2063,7 +2071,7 @@
             }
             else if (act === 'open-dir') { setDlg.close(); openDirectory(); }
             else if (act === 'reset-typo') {
-                ['fontSize', 'lineHeight', 'paraGap', 'statusScale', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
+                ['fontSize', 'lineHeight', 'paraGap', 'firstIndent', 'statusScale', 'leftSpace', 'rightSpace', 'topSpace', 'bottomSpace', 'textAlign'].forEach(k => settings[k] = DEFAULTS[k]);
                 saveSettings(); applyAppearance(); showToast('已恢复默认排版');
             }
         });
@@ -2080,6 +2088,9 @@
         });
         setDlg.querySelector('[name="hideFloat"]').addEventListener('change', e => {
             settings.hideFloat = e.target.checked; saveSettings(); applyAppearance();
+        });
+        setDlg.querySelector('[name="firstIndent"]').addEventListener('change', e => {
+            settings.firstIndent = e.target.checked; saveSettings(); applyAppearance();
         });
         setDlg.querySelector('[name="bgFile"]').addEventListener('change', async e => {
             const file = e.target.files?.[0];
