@@ -56,6 +56,7 @@
             textAlign: 'justify',   // 'left' | 'justify' | 'right'
             flipMode: 'curl',
             hideFloat: false,
+            floatDock: true,
             backgroundId: null,
             backgroundEnabled: false,
             floatX: 1,
@@ -502,6 +503,10 @@
                 </div>
             </div>
             <div class="sf-pane" data-pane="pref">
+                <label class="sf-switch-row">
+                    <span>悬浮球自动贴边收起</span>
+                    <input type="checkbox" class="sf-switch" name="floatDock">
+                </label>
                 <label class="sf-switch-row">
                     <span>隐藏悬浮球</span>
                     <input type="checkbox" class="sf-switch" name="hideFloat">
@@ -2005,6 +2010,7 @@
                 }
             });
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
+            setDlg.querySelector('[name="floatDock"]').checked = settings.floatDock !== false;
             setDlg.querySelector('[name="firstIndent"]').checked = !!settings.firstIndent;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
             setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
@@ -2185,6 +2191,12 @@
         setDlg.querySelector('[name="hideFloat"]').addEventListener('change', e => {
             settings.hideFloat = e.target.checked; saveSettings(); applyAppearance();
         });
+        setDlg.querySelector('[name="floatDock"]').addEventListener('change', e => {
+            settings.floatDock = e.target.checked;
+            saveSettings();
+            if (settings.floatDock) scheduleFabDock(1200);
+            else applyFabDock(false);
+        });
         setDlg.querySelector('[name="firstIndent"]').addEventListener('change', e => {
             settings.firstIndent = e.target.checked; saveSettings(); applyAppearance();
         });
@@ -2318,16 +2330,49 @@
             setTimeout(() => { loadingEarlier = false; renderDirectory(); schedule(); }, 1000);
         });
 
-        /* ---- 悬浮球拖拽 & 高灵敏点击 ---- */
+        /* ---- 悬浮球拖拽、侧边贴边收缩 & 高灵敏点击 ---- */
+        let fabDocked = false;
+        let fabDockTimer = null;
+
+        function getFabSide() {
+            const x = Number.isFinite(settings.floatX) ? settings.floatX : 1;
+            return x < 0.5 ? 'left' : 'right';
+        }
+
         function positionFab() {
             const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
-            const minX = 8, maxX = Math.max(minX, vw - 56);
+            const minX = 8, maxX = Math.max(minX, vw - 52);
             const minY = 56, maxY = Math.max(minY, vh - 80);
             const x = Number.isFinite(settings.floatX) ? Math.max(0, Math.min(1, settings.floatX)) : 1;
             const y = Number.isFinite(settings.floatY) ? Math.max(0, Math.min(1, settings.floatY)) : 0.56;
-            fab.style.setProperty('left', Math.round(minX + (maxX - minX) * x) + 'px', 'important');
-            fab.style.setProperty('top', Math.round(minY + (maxY - minY) * y) + 'px', 'important');
+            const topPx = Math.round(minY + (maxY - minY) * y);
+            fab.style.setProperty('top', topPx + 'px', 'important');
+            if (fabDocked && settings.floatDock !== false) {
+                const side = getFabSide();
+                fab.classList.add('is-docked');
+                fab.classList.toggle('is-dock-left', side === 'left');
+                fab.classList.toggle('is-dock-right', side === 'right');
+                fab.style.setProperty('left', (side === 'left' ? 0 : Math.max(0, vw - 22)) + 'px', 'important');
+            } else {
+                fab.classList.remove('is-docked', 'is-dock-left', 'is-dock-right');
+                fab.style.setProperty('left', Math.round(minX + (maxX - minX) * x) + 'px', 'important');
+            }
         }
+
+        function applyFabDock(docked) {
+            clearTimeout(fabDockTimer);
+            fabDocked = !!docked && settings.floatDock !== false;
+            positionFab();
+        }
+
+        function scheduleFabDock(delay = 3200) {
+            clearTimeout(fabDockTimer);
+            if (settings.floatDock === false) return;
+            fabDockTimer = setTimeout(() => {
+                if (!fab.classList.contains('is-dragging')) applyFabDock(true);
+            }, delay);
+        }
+
         (() => {
             let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, down = false, dragEndAt = 0;
 
@@ -2344,17 +2389,21 @@
                 if (!down || !e.isPrimary) return;
                 e.stopPropagation();
                 const dx = e.clientX - sx, dy = e.clientY - sy;
-                if (!moved && Math.hypot(dx, dy) > 14) {
+                if (!moved && Math.hypot(dx, dy) > 12) {
                     moved = true;
+                    clearTimeout(fabDockTimer);
+                    fabDocked = false;
+                    fab.classList.remove('is-docked', 'is-dock-left', 'is-dock-right');
+                    fab.classList.add('is-dragging');
                     try { fab.setPointerCapture(e.pointerId); } catch {}
                 }
                 if (moved) {
                     const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
-                    const minX = 8, maxX = Math.max(minX, vw - 56);
+                    const minX = 8, maxX = Math.max(minX, vw - 52);
                     const minY = 56, maxY = Math.max(minY, vh - 80);
-                    const nx = Math.max(minX, Math.min(maxX, ox + dx));
+                    const nx = Math.max(0, Math.min(vw - 44, ox + dx));
                     const ny = Math.max(minY, Math.min(maxY, oy + dy));
-                    settings.floatX = (nx - minX) / Math.max(1, maxX - minX);
+                    settings.floatX = Math.max(0, Math.min(1, (nx - minX) / Math.max(1, maxX - minX)));
                     settings.floatY = (ny - minY) / Math.max(1, maxY - minY);
                     fab.style.setProperty('left', Math.round(nx) + 'px', 'important');
                     fab.style.setProperty('top', Math.round(ny) + 'px', 'important');
@@ -2363,10 +2412,20 @@
             const finishFab = e => {
                 if (!down) return;
                 down = false;
+                fab.classList.remove('is-dragging');
                 if (moved) {
                     dragEndAt = Date.now();
                     try { fab.releasePointerCapture(e.pointerId); } catch {}
-                    saveSettings();
+                    if (settings.floatDock !== false) {
+                        const side = getFabSide();
+                        settings.floatX = side === 'left' ? 0 : 1;
+                        saveSettings();
+                        positionFab();
+                        scheduleFabDock(1600);
+                    } else {
+                        saveSettings();
+                        positionFab();
+                    }
                 }
             };
             fab.addEventListener('pointerup', finishFab);
@@ -2374,11 +2433,17 @@
             fab.addEventListener('click', e => {
                 e.stopPropagation();
                 if (Date.now() - dragEndAt < 280) return;
+                if (fabDocked && settings.floatDock !== false) {
+                    applyFabDock(false);
+                    scheduleFabDock(3800);
+                    return;
+                }
                 if (!enabled) setEnabled(true);
                 else {
                     if (isTopOpen() || isBotOpen()) closeBars();
                     openSettings();
                 }
+                if (settings.floatDock !== false) scheduleFabDock(3200);
             });
         })();
 
@@ -2419,6 +2484,9 @@
         const INTERACTIVE = 'a,button,input,textarea,select,summary,label,video,audio,iframe,[role="button"],[onclick],[contenteditable="true"]';
         let drag = null, suppressTapUntil = 0;
 
+        scrollNav.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+        scrollNav.addEventListener('pointerdown', e => e.stopPropagation());
+        scrollNav.addEventListener('click', e => e.stopPropagation());
         scrollPrevBtn.addEventListener('click', e => { e.stopPropagation(); turn(-1); });
         scrollNextBtn.addEventListener('click', e => { e.stopPropagation(); turn(1); });
 
@@ -2571,6 +2639,14 @@
             const py = e.clientY - rect.top;
             const rx = (e.clientX - rect.left) / rect.width;
             const ry = py / rect.height;
+            if (settings.flipMode === 'scroll') {
+                const nr = scrollNav.getBoundingClientRect();
+                if (nr.width > 0 && nr.height > 0 &&
+                    e.clientX >= nr.left - 24 && e.clientX <= nr.right + 24 &&
+                    e.clientY >= nr.top - 28 && e.clientY <= nr.bottom + 24) {
+                    return;
+                }
+            }
             if (py <= 50) setTopBar(true);
             else if (py >= rect.height - 74) setBotBar(true);
             else if (settings.flipMode === 'scroll') {
@@ -2677,6 +2753,7 @@
 
         applyAppearance();
         positionFab();
+        scheduleFabDock(2400);
         renderBgGrid();
         updateMusicUI();
 
